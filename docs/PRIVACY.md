@@ -10,6 +10,7 @@ This document describes what the extension records, where it keeps it and how it
 - Page entries are validated. Unknown kinds and fields with a wrong type are dropped, timestamps are capped at "now" and texts are shortened (console argument 4000 characters, at most 50 arguments, message and stack 16 000 characters, URL 8000 characters, body 256 KiB). An event longer than 4 Mi characters is dropped as a whole.
 - Request and response bodies are recorded only while the body switch in the popup is on. Without it the extension does not ask webRequest for bodies and the content script drops them. Only text responses are read, at most 256 KiB each, and reading is cancelled after the limit or after 30 s. Streams (`text/event-stream`, ndjson) are never read. A webRequest request body (including form data) over 64 KiB is replaced with a marker.
 - webRequest sees requests from all frames of the tab, including cross-origin iframes (for example payment widgets).
+- A capture exports only webRequest records of the current page: requests that started before its navigation (earlier pages in the same tab) are left out. Without an answer from the page (no content script) the whole window is exported.
 - Switching bodies off deletes all stored bodies immediately.
 - Switching recording off deletes all buffers immediately.
 - Entries older than the configured window are pruned on the next entry in the tab and, from session storage, when the service worker wakes up. An idle tab keeps them in memory until the worker is suspended.

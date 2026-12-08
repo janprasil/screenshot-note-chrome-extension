@@ -19,6 +19,8 @@ export interface RecorderStatusRequest {
 
 export interface CollectResponse {
   page: PageInfo;
+  /** Start of the current document's navigation (epoch ms); older network records belong to previous pages. */
+  documentStart?: number;
   entries: PageEntry[];
   elements?: ReturnType<typeof collectElements>;
 }
@@ -121,6 +123,7 @@ chrome.runtime.onMessage.addListener((message: CollectRequest | RecorderStatusRe
       language: navigator.language,
       geometry: pageGeometry(),
     },
+    documentStart: performance.timeOrigin,
     entries: buffer.since(message.since),
     elements: message.includeElements ? safeElements(message.includeElementText) : undefined,
   };

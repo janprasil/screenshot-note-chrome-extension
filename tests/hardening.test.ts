@@ -190,3 +190,23 @@ test('incognito windows are never captured', async () => {
   assert.equal((await bg.request({ type: 'capture.request', id: 'inc' })).type, 'capture.error');
   assert.equal((await bg.request({ type: 'capture.request', id: 'inc2', target: { tabId: 1 } })).type, 'capture.error');
 });
+
+test('a capture leaves out requests of previous pages in the tab', async () => {
+  const documentStart = Date.now() - 1_000;
+  const bg = await loadBackground({
+    settings: { enabled: true, recordBodies: false, bufferMs: 300_000 },
+    windows: [{ id: 1, focused: true, left: 0, top: 0, width: 800, height: 600, tabs: [{ id: 1, windowId: 1, active: true, url: 'https://a.example/', title: 'A' }] }],
+    collect: () => ({ page: { ...page }, documentStart, entries: [] }),
+  });
+  await tick();
+  const request = (requestId: string, url: string, timeStamp: number, type = 'xmlhttprequest') =>
+    bg.chrome.webRequest.onBeforeRequest.fire({ requestId, tabId: 1, url, method: 'GET', type, timeStamp });
+  request('old', 'https://previous.example/', documentStart - 5_000, 'main_frame');
+  request('current', 'https://a.example/', documentStart + 5, 'main_frame');
+  request('xhr', 'https://a.example/api', documentStart + 100);
+  const reply = await bg.request({ type: 'capture.request', id: 'nav' });
+  assert.equal(reply.type, 'capture.result', JSON.stringify(reply).slice(0, 300));
+  const text = JSON.stringify(reply);
+  assert.doesNotMatch(text, /previous\.example/);
+  assert.match(text, /a\.example\/api/);
+});

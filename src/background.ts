@@ -356,6 +356,9 @@ function parseTarget(input: unknown): CaptureTarget | undefined {
   return target;
 }
 
+// The page clock and webRequest timestamps may differ by a few milliseconds.
+const DOCUMENT_START_SLACK_MS = 20;
+
 async function capture(policyInput: unknown, target?: unknown): Promise<CaptureBundle> {
   await ready;
   if (!settings.enabled) throw new CaptureError('disabled', 'Recording is turned off in the extension.');
@@ -374,7 +377,9 @@ async function capture(policyInput: unknown, target?: unknown): Promise<CaptureB
 
   const state = tabs.get(tab.id);
   state?.buffer.prune();
-  const network = (state?.buffer.since(since) ?? []).map(({ time: _time, ...entry }) => entry);
+  // Requests of previous pages in the tab are left out; the redirect chain to this page starts after documentStart.
+  const start = typeof collected?.documentStart === 'number' && Number.isFinite(collected.documentStart) ? collected.documentStart - DOCUMENT_START_SLACK_MS : -Infinity;
+  const network = (state?.buffer.since(since) ?? []).filter((entry) => entry.startTime >= start).map(({ time: _time, ...entry }) => entry);
   const input = {
     page: collected?.page ?? {
       url: tab.url ?? '',

@@ -208,6 +208,8 @@ test('a capture leaves out requests of previous pages in the tab', async () => {
   request('doc', 'https://redirect.example/', documentStart - 900, 'main_frame');
   request('doc', 'https://a.example/', documentStart - 700, 'main_frame');
   request('xhr', 'https://a.example/api', documentStart + 100);
+  // A later document request (prerender, download) does not move the cut.
+  request('prerender', 'https://next.example/', documentStart + 300, 'main_frame');
   const capture = async (id: string) => JSON.stringify(await bg.request({ type: 'capture.request', id }));
   const text = await capture('nav');
   assert.doesNotMatch(text, /previous\.example/);

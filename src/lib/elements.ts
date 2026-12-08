@@ -41,7 +41,8 @@ export function collectElements(includeText: boolean): ElementInfo[] {
     if ((tag === 'div' || tag === 'span') && !isMeaningfulContainer(node)) continue;
     const style = getComputedStyle(node);
     if (style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) === 0) continue;
-    if (isCovered(node, probePoints(rect, width, height), (x, y) => document.elementFromPoint(x, y))) continue;
+    // Prvky s pointer-events: none hit test přeskakuje, u nich zakrytí nejde poznat.
+    if (style.pointerEvents !== 'none' && isCovered(node, fragmentPoints(node, rect, width, height), (x, y) => document.elementFromPoint(x, y), hidesBelow)) continue;
 
     result.push({
       selector: selectorFor(node as unknown as SelectorNode, isUnique),
@@ -80,12 +81,39 @@ export function probePoints(rect: Box, width: number, height: number): Array<[nu
  * An element under another layer (an open modal, an overlay) is not in the screenshot.
  * It is covered when the topmost element at every probe point lies outside it.
  */
-export function isCovered(node: Node, points: Array<[number, number]>, hitTest: (x: number, y: number) => Element | null): boolean {
+export function isCovered(node: Node, points: Array<[number, number]>, hitTest: (x: number, y: number) => Element | null,
+  hides: (hit: Element, node: Node) => boolean = () => true): boolean {
   if (points.length === 0) return false;
   return points.every(([x, y]) => {
     const hit = hitTest(x, y);
-    return hit !== null && !node.contains(hit);
+    return hit !== null && !node.contains(hit) && hides(hit, node);
   });
+}
+
+/** Probe points of each line fragment of a wrapped inline element, so the gap between fragments is not sampled. */
+function fragmentPoints(node: Element, rect: Box, width: number, height: number): Array<[number, number]> {
+  const fragments = [...node.getClientRects()].filter((item) => item.width > 0 && item.height > 0).slice(0, 4);
+  return fragments.length > 1 ? fragments.flatMap((item) => probePoints(item, width, height)) : probePoints(rect, width, height);
+}
+
+/** A layer hides what is below only if it paints something: a background, an image or media, and is not fully transparent. */
+export function hidesBelow(hit: Element, node: Node): boolean {
+  let paints = false;
+  for (let layer: Element | null = hit; layer && !layer.contains(node); layer = layer.parentElement) {
+    const style = getComputedStyle(layer);
+    if (Number(style.opacity) === 0 || style.visibility === 'hidden') return false;
+    if (paints) continue;
+    const tag = layer.tagName.toLowerCase();
+    paints = style.backgroundImage !== 'none' || !isTransparent(style.backgroundColor) || ['img', 'video', 'canvas', 'svg', 'iframe'].includes(tag);
+  }
+  return paints;
+}
+
+/** Computed background color with zero alpha (`transparent`, `rgba(0, 0, 0, 0)`, `rgb(0 0 0 / 0%)`). */
+export function isTransparent(color: string): boolean {
+  if (color === 'transparent') return true;
+  const parts = /^rgba?\(([^)]*)\)$/.exec(color.trim())?.[1].split(/[\s,/]+/).filter(Boolean);
+  return parts?.length === 4 && parseFloat(parts[3]) === 0;
 }
 
 /** Plain wrapper divs add noise, keep only ones with own text, handlers or semantics. */

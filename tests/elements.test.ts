@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isCovered, probePoints } from '../src/lib/elements.ts';
+import { isCovered, isTransparent, probePoints } from '../src/lib/elements.ts';
 
 // Minimal DOM stand-in: contains() over a parent chain.
 class FakeNode {
@@ -37,4 +37,19 @@ test('an element under a modal backdrop is covered, its own children are not', (
   assert.equal(isCovered(button as unknown as Node, points, partly), false);
   // Nothing at the point (outside the document) does not count as covered.
   assert.equal(isCovered(button as unknown as Node, points, () => null), false);
+});
+
+test('a layer that paints nothing does not cover the element', () => {
+  const page = new FakeNode();
+  const button = new FakeNode(page);
+  const catcher = new FakeNode(page);
+  const points = probePoints({ left: 0, top: 0, right: 40, bottom: 20 }, 1000, 800);
+  const hit = () => catcher as unknown as Element;
+  assert.equal(isCovered(button as unknown as Node, points, hit, () => false), false);
+  assert.equal(isCovered(button as unknown as Node, points, hit, () => true), true);
+});
+
+test('only zero alpha counts as a transparent background', () => {
+  for (const color of ['transparent', 'rgba(0, 0, 0, 0)', 'rgb(0 0 0 / 0)', 'rgb(0 0 0 / 0%)']) assert.equal(isTransparent(color), true, color);
+  for (const color of ['rgb(255, 0, 0)', 'rgb(0, 0, 0)', 'rgba(0, 0, 0, 0.5)', 'rgb(0 0 0 / 50%)']) assert.equal(isTransparent(color), false, color);
 });

@@ -5,6 +5,7 @@ import { BODY_TRUNCATED } from './lib/redact.ts';
 import { RingBuffer } from './lib/ring-buffer.ts';
 import type { CaptureBundle, CapturePolicy, Header, NetworkEntry, RecorderSettings, Rect } from './lib/types.ts';
 import type { CollectRequest, CollectResponse } from './content.ts';
+import { networkStart } from './lib/network-start.ts';
 
 type Stored = NetworkEntry & { time: number };
 
@@ -374,7 +375,10 @@ async function capture(policyInput: unknown, target?: unknown): Promise<CaptureB
 
   const state = tabs.get(tab.id);
   state?.buffer.prune();
-  const network = (state?.buffer.since(since) ?? []).map(({ time: _time, ...entry }) => entry);
+  // Requests of previous pages in the tab are left out; the cut is this page's document request.
+  const recent = state?.buffer.since(since) ?? [];
+  const start = networkStart(recent, collected?.documentStart, collected?.restored === true);
+  const network = recent.filter((entry) => entry.startTime >= start).map(({ time: _time, ...entry }) => entry);
   const input = {
     page: collected?.page ?? {
       url: tab.url ?? '',

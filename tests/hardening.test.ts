@@ -190,3 +190,39 @@ test('incognito windows are never captured', async () => {
   assert.equal((await bg.request({ type: 'capture.request', id: 'inc' })).type, 'capture.error');
   assert.equal((await bg.request({ type: 'capture.request', id: 'inc2', target: { tabId: 1 } })).type, 'capture.error');
 });
+
+test('a capture leaves out requests of previous pages in the tab', async () => {
+  // The page clock runs 400 ms ahead of webRequest: the document request still anchors the cut.
+  const documentStart = Date.now() - 600;
+  let collected: Record<string, unknown> = { page: { ...page }, documentStart, entries: [] };
+  const bg = await loadBackground({
+    settings: { enabled: true, recordBodies: false, bufferMs: 300_000 },
+    windows: [{ id: 1, focused: true, left: 0, top: 0, width: 800, height: 600, tabs: [{ id: 1, windowId: 1, active: true, url: 'https://a.example/', title: 'A' }] }],
+    collect: () => collected,
+  });
+  await tick();
+  const request = (requestId: string, url: string, timeStamp: number, type = 'xmlhttprequest') =>
+    bg.chrome.webRequest.onBeforeRequest.fire({ requestId, tabId: 1, url, method: 'GET', type, timeStamp });
+  request('old', 'https://previous.example/', documentStart - 5_000, 'main_frame');
+  request('oldxhr', 'https://previous.example/x', documentStart - 4_000);
+  request('doc', 'https://redirect.example/', documentStart - 900, 'main_frame');
+  request('doc', 'https://a.example/', documentStart - 700, 'main_frame');
+  request('xhr', 'https://a.example/api', documentStart + 100);
+  // A later document request (prerender, download) does not move the cut.
+  request('prerender', 'https://next.example/', documentStart + 300, 'main_frame');
+  const capture = async (id: string) => JSON.stringify(await bg.request({ type: 'capture.request', id }));
+  const text = await capture('nav');
+  assert.doesNotMatch(text, /previous\.example/);
+  assert.match(text, /redirect\.example/);
+  assert.match(text, /a\.example\/api/);
+  // Restored from the back/forward cache: only requests after the restore.
+  request('later', 'https://between.example/', documentStart + 200, 'main_frame');
+  request('after', 'https://a.example/after', documentStart + 600);
+  collected = { ...collected, documentStart: documentStart + 500, restored: true };
+  const restored = await capture('restored');
+  assert.doesNotMatch(restored, /between\.example|a\.example\/api/);
+  assert.match(restored, /a\.example\/after/);
+  // Without an answer from the page the whole window is exported.
+  collected = undefined as any;
+  assert.match(await capture('nocontent'), /previous\.example/);
+});

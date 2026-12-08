@@ -58,7 +58,8 @@ export function collectElements(includeText: boolean): ElementInfo[] {
     if ((tag === 'div' || tag === 'span') && !isMeaningfulContainer(node)) continue;
     const style = getComputedStyle(node);
     if (style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) === 0) continue;
-    if (covered(node, rect)) continue;
+    // elementsFromPoint prvky s pointer-events: none vynechá, jejich zakrytí nejde poznat.
+    if (style.pointerEvents !== 'none' && covered(node, rect)) continue;
 
     result.push({
       selector: selectorFor(node as unknown as SelectorNode, isUnique),

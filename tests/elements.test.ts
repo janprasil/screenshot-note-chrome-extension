@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isCovered, isTransparent, probePoints } from '../src/lib/elements.ts';
+import { isCovered, isOpaqueColor, probePoints } from '../src/lib/elements.ts';
 
 // Minimal DOM stand-in: contains() over a parent chain.
 class FakeNode {
@@ -22,34 +22,35 @@ test('probe points: center and inset corners, clipped to the viewport', () => {
   assert.deepEqual(probePoints({ left: 1200, top: 0, right: 1300, bottom: 40 }, 1000, 800), []);
 });
 
-test('an element under a modal backdrop is covered, its own children are not', () => {
+test('an element under an opaque modal is covered, under a scrim or catcher it is not', () => {
   const page = new FakeNode();
   const button = new FakeNode(page);
   const icon = new FakeNode(button);
-  const backdrop = new FakeNode(page);
-  const points = probePoints({ left: 0, top: 0, right: 40, bottom: 20 }, 1000, 800);
-  const hit = (target: FakeNode) => () => target as unknown as Element;
-  assert.equal(isCovered(button as unknown as Node, points, hit(backdrop)), true);
-  assert.equal(isCovered(button as unknown as Node, points, hit(icon)), false);
-  // One visible corner is enough.
-  let calls = 0;
-  const partly = () => (calls++ === 2 ? icon : backdrop) as unknown as Element;
-  assert.equal(isCovered(button as unknown as Node, points, partly), false);
-  // Nothing at the point (outside the document) does not count as covered.
-  assert.equal(isCovered(button as unknown as Node, points, () => null), false);
-});
-
-test('a layer that paints nothing does not cover the element', () => {
-  const page = new FakeNode();
-  const button = new FakeNode(page);
+  const modal = new FakeNode(page);
+  const modalText = new FakeNode(modal);
+  const scrim = new FakeNode(page);
   const catcher = new FakeNode(page);
+  const opaque = (layer: Element) => (layer as unknown as FakeNode) === modal;
   const points = probePoints({ left: 0, top: 0, right: 40, bottom: 20 }, 1000, 800);
-  const hit = () => catcher as unknown as Element;
-  assert.equal(isCovered(button as unknown as Node, points, hit, () => false), false);
-  assert.equal(isCovered(button as unknown as Node, points, hit, () => true), true);
+  const stack = (...layers: FakeNode[]) => () => layers as unknown as Element[];
+  const node = button as unknown as Node;
+  // Text inside the modal is on top, the modal box below it hides the button.
+  assert.equal(isCovered(node, points, stack(modalText, modal, button, page), opaque), true);
+  // A transparent catcher above the modal does not stop the check.
+  assert.equal(isCovered(node, points, stack(catcher, modal, button, page), opaque), true);
+  // A translucent scrim alone keeps the button visible.
+  assert.equal(isCovered(node, points, stack(scrim, button, page), opaque), false);
+  // The button's own child on top means it is visible.
+  assert.equal(isCovered(node, points, stack(icon, button, page), opaque), false);
+  // One visible point is enough.
+  let calls = 0;
+  const partly = () => (calls++ === 2 ? [icon, button, page] : [modal, button, page]) as unknown as Element[];
+  assert.equal(isCovered(node, points, partly, opaque), false);
+  // No stack (budget spent) keeps the element.
+  assert.equal(isCovered(node, points, () => null, opaque), false);
 });
 
-test('only zero alpha counts as a transparent background', () => {
-  for (const color of ['transparent', 'rgba(0, 0, 0, 0)', 'rgb(0 0 0 / 0)', 'rgb(0 0 0 / 0%)']) assert.equal(isTransparent(color), true, color);
-  for (const color of ['rgb(255, 0, 0)', 'rgb(0, 0, 0)', 'rgba(0, 0, 0, 0.5)', 'rgb(0 0 0 / 50%)']) assert.equal(isTransparent(color), false, color);
+test('only fully opaque colors hide what is below', () => {
+  for (const color of ['rgb(255, 0, 0)', 'rgba(0, 0, 0, 1)', 'rgb(0 0 0 / 100%)']) assert.equal(isOpaqueColor(color), true, color);
+  for (const color of ['transparent', 'rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0.4)', 'rgb(0 0 0 / 50%)']) assert.equal(isOpaqueColor(color), false, color);
 });

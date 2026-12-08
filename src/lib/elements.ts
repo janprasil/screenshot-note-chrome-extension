@@ -5,6 +5,12 @@ const MAX_ELEMENTS = 1_500;
 // Cap on visited nodes, so a huge DOM does not slow capture down.
 const MAX_VISITED = 50_000;
 const MIN_SIZE = 4;
+// Cap on elementsFromPoint calls per capture, so occlusion checks stay well under the reply timeout.
+const MAX_HIT_TESTS = 4_000;
+// Probe at most this many layers under a point.
+const MAX_STACK = 8;
+// Wrapped elements with more visible line fragments are kept without probing.
+const MAX_FRAGMENTS = 4;
 const TEXT_LIMIT = 120;
 const INTERESTING = new Set([
   'a', 'button', 'input', 'ul', 'ol', 'select', 'textarea', 'label', 'summary', 'img', 'svg', 'video', 'canvas',
@@ -25,6 +31,17 @@ export function collectElements(includeText: boolean): ElementInfo[] {
     }
   };
 
+  // Zakrytí jiným prvkem (otevřený modal): jen do rozpočtu dotazů, pak se už nefiltruje.
+  let budget = MAX_HIT_TESTS;
+  const opaqueCache = new Map<Element, boolean>();
+  const stackAt = (x: number, y: number) => (budget-- > 0 ? document.elementsFromPoint(x, y) : null);
+  const opaque = (layer: Element) => {
+    let value = opaqueCache.get(layer);
+    if (value === undefined) opaqueCache.set(layer, (value = paintsOpaque(layer)));
+    return value;
+  };
+  const covered = (node: Element, rect: DOMRect) => budget > 0 && isCovered(node, fragmentPoints(node, rect, width, height), stackAt, opaque);
+
   const walker = document.createTreeWalker(document.body ?? document.documentElement, NodeFilter.SHOW_ELEMENT);
   const depthOf = new Map<Element, number>();
   let visited = 0;
@@ -41,8 +58,7 @@ export function collectElements(includeText: boolean): ElementInfo[] {
     if ((tag === 'div' || tag === 'span') && !isMeaningfulContainer(node)) continue;
     const style = getComputedStyle(node);
     if (style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) === 0) continue;
-    // Prvky s pointer-events: none hit test přeskakuje, u nich zakrytí nejde poznat.
-    if (style.pointerEvents !== 'none' && isCovered(node, fragmentPoints(node, rect, width, height), (x, y) => document.elementFromPoint(x, y), hidesBelow)) continue;
+    if (covered(node, rect)) continue;
 
     result.push({
       selector: selectorFor(node as unknown as SelectorNode, isUnique),
@@ -78,42 +94,47 @@ export function probePoints(rect: Box, width: number, height: number): Array<[nu
 }
 
 /**
- * An element under another layer (an open modal, an overlay) is not in the screenshot.
- * It is covered when the topmost element at every probe point lies outside it.
+ * An element under another layer (an open modal) is not in the screenshot.
+ * At each probe point the layers above the element are checked from the top: the element counts as covered there only
+ * when an opaque layer comes before the element or its ancestors. Translucent scrims and transparent click catchers
+ * do not hide it. Without a stack (budget spent) or a decision within MAX_STACK layers the element stays.
  */
-export function isCovered(node: Node, points: Array<[number, number]>, hitTest: (x: number, y: number) => Element | null,
-  hides: (hit: Element, node: Node) => boolean = () => true): boolean {
+export function isCovered(node: Node, points: Array<[number, number]>, stackAt: (x: number, y: number) => Element[] | null,
+  opaque: (layer: Element) => boolean): boolean {
   if (points.length === 0) return false;
   return points.every(([x, y]) => {
-    const hit = hitTest(x, y);
-    return hit !== null && !node.contains(hit) && hides(hit, node);
+    const stack = stackAt(x, y);
+    if (!stack) return false;
+    for (const layer of stack.slice(0, MAX_STACK)) {
+      if (node.contains(layer) || layer.contains(node)) return false;
+      if (opaque(layer)) return true;
+    }
+    return false;
   });
 }
 
-/** Probe points of each line fragment of a wrapped inline element, so the gap between fragments is not sampled. */
+/** Probe points of the visible line fragments of an element; too many fragments return none, so the element stays. */
 function fragmentPoints(node: Element, rect: Box, width: number, height: number): Array<[number, number]> {
-  const fragments = [...node.getClientRects()].filter((item) => item.width > 0 && item.height > 0).slice(0, 4);
-  return fragments.length > 1 ? fragments.flatMap((item) => probePoints(item, width, height)) : probePoints(rect, width, height);
+  const fragments = [...node.getClientRects()].filter((item) => item.width > 0 && item.height > 0
+    && item.right > 0 && item.bottom > 0 && item.left < width && item.top < height);
+  if (fragments.length <= 1) return probePoints(rect, width, height);
+  return fragments.length > MAX_FRAGMENTS ? [] : fragments.flatMap((item) => probePoints(item, width, height));
 }
 
-/** A layer hides what is below only if it paints something: a background, an image or media, and is not fully transparent. */
-export function hidesBelow(hit: Element, node: Node): boolean {
-  let paints = false;
-  for (let layer: Element | null = hit; layer && !layer.contains(node); layer = layer.parentElement) {
-    const style = getComputedStyle(layer);
-    if (Number(style.opacity) === 0 || style.visibility === 'hidden') return false;
-    if (paints) continue;
-    const tag = layer.tagName.toLowerCase();
-    paints = style.backgroundImage !== 'none' || !isTransparent(style.backgroundColor) || ['img', 'video', 'canvas', 'svg', 'iframe'].includes(tag);
-  }
-  return paints;
+/** A layer that paints an opaque box: fully opaque background or a replaced element, without its own transparency. */
+function paintsOpaque(layer: Element): boolean {
+  const style = getComputedStyle(layer);
+  if (style.visibility !== 'visible' || Number(style.opacity) < 1) return false;
+  return ['img', 'video', 'canvas', 'iframe'].includes(layer.tagName.toLowerCase()) || isOpaqueColor(style.backgroundColor);
 }
 
-/** Computed background color with zero alpha (`transparent`, `rgba(0, 0, 0, 0)`, `rgb(0 0 0 / 0%)`). */
-export function isTransparent(color: string): boolean {
-  if (color === 'transparent') return true;
+/** Computed color with full alpha (`rgb(…)`, `rgba(…, 1)`, `rgb(… / 100%)`). */
+export function isOpaqueColor(color: string): boolean {
   const parts = /^rgba?\(([^)]*)\)$/.exec(color.trim())?.[1].split(/[\s,/]+/).filter(Boolean);
-  return parts?.length === 4 && parseFloat(parts[3]) === 0;
+  if (!parts || parts.length < 3) return false;
+  if (parts.length === 3) return true;
+  const alpha = parts[3].endsWith('%') ? parseFloat(parts[3]) / 100 : parseFloat(parts[3]);
+  return alpha >= 1;
 }
 
 /** Plain wrapper divs add noise, keep only ones with own text, handlers or semantics. */

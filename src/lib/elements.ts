@@ -41,6 +41,7 @@ export function collectElements(includeText: boolean): ElementInfo[] {
     if ((tag === 'div' || tag === 'span') && !isMeaningfulContainer(node)) continue;
     const style = getComputedStyle(node);
     if (style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) === 0) continue;
+    if (isCovered(node, probePoints(rect, width, height), (x, y) => document.elementFromPoint(x, y))) continue;
 
     result.push({
       selector: selectorFor(node as unknown as SelectorNode, isUnique),
@@ -53,6 +54,38 @@ export function collectElements(includeText: boolean): ElementInfo[] {
     });
   }
   return result;
+}
+
+interface Box { left: number; top: number; right: number; bottom: number }
+
+/** Center and four slightly inset corners of the visible part of an element, in viewport coordinates. */
+export function probePoints(rect: Box, width: number, height: number): Array<[number, number]> {
+  const left = Math.max(rect.left, 0);
+  const top = Math.max(rect.top, 0);
+  const right = Math.min(rect.right, width);
+  const bottom = Math.min(rect.bottom, height);
+  if (right <= left || bottom <= top) return [];
+  const dx = Math.min(2, (right - left) / 4);
+  const dy = Math.min(2, (bottom - top) / 4);
+  return [
+    [(left + right) / 2, (top + bottom) / 2],
+    [left + dx, top + dy],
+    [right - dx, top + dy],
+    [left + dx, bottom - dy],
+    [right - dx, bottom - dy],
+  ];
+}
+
+/**
+ * An element under another layer (an open modal, an overlay) is not in the screenshot.
+ * It is covered when the topmost element at every probe point lies outside it.
+ */
+export function isCovered(node: Node, points: Array<[number, number]>, hitTest: (x: number, y: number) => Element | null): boolean {
+  if (points.length === 0) return false;
+  return points.every(([x, y]) => {
+    const hit = hitTest(x, y);
+    return hit !== null && !node.contains(hit);
+  });
 }
 
 /** Plain wrapper divs add noise, keep only ones with own text, handlers or semantics. */

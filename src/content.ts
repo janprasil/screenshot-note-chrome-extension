@@ -19,14 +19,25 @@ export interface RecorderStatusRequest {
 
 export interface CollectResponse {
   page: PageInfo;
-  /** Start of the current document's navigation (epoch ms); older network records belong to previous pages. */
+  /** Date.now() when this document's content script started or the page was restored; network records are cut at its document request. */
   documentStart?: number;
+  /** The page came back from the back/forward cache after documentStart. */
+  restored?: boolean;
   entries: PageEntry[];
   elements?: ReturnType<typeof collectElements>;
 }
 
 // Cap for a single event, checked before parsing JSON.
 const MAX_EVENT_CHARS = 4 * 1024 * 1024;
+
+// Wall clock like webRequest timestamps; a restore from the back/forward cache starts a new period.
+let documentStart = Date.now();
+let restored = false;
+globalThis.addEventListener?.('pageshow', (event) => {
+  if (!(event as PageTransitionEvent).persisted) return;
+  documentStart = Date.now();
+  restored = true;
+});
 
 const buffer = new RingBuffer<PageEntry>(2_000, DEFAULT_SETTINGS.bufferMs, MAX_BUFFER_CHARS, entrySize);
 let settings: RecorderSettings = DEFAULT_SETTINGS;
@@ -123,7 +134,8 @@ chrome.runtime.onMessage.addListener((message: CollectRequest | RecorderStatusRe
       language: navigator.language,
       geometry: pageGeometry(),
     },
-    documentStart: performance.timeOrigin,
+    documentStart,
+    restored,
     entries: buffer.since(message.since),
     elements: message.includeElements ? safeElements(message.includeElementText) : undefined,
   };

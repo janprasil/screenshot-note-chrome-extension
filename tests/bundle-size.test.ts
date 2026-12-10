@@ -14,7 +14,7 @@ test('huge requests stay under 16 MiB and the newest are kept', async () => {
   // Each URL has 20 000 characters but 40 000 bytes in UTF-8.
   const path = 'ě'.repeat(20_000);
   for (let index = 0; index < 500; index++) {
-    bg.chrome.webRequest.onBeforeRequest.fire({ requestId: String(index), tabId: 1, url: `https://a.example/${index}/${path}`, method: 'GET', type: 'image', timeStamp: Date.now() });
+    bg.chrome.webRequest.onBeforeRequest.fire({ requestId: String(index), tabId: 1, url: `https://app.example.com/${index}/${path}`, method: 'GET', type: 'image', timeStamp: Date.now() });
   }
   const reply = await bg.request({ type: 'capture.request', id: '1' });
   assert.equal(reply.type, 'capture.result');
@@ -24,14 +24,14 @@ test('huge requests stay under 16 MiB and the newest are kept', async () => {
   const entries = reply.bundle.har.log.entries;
   assert.ok(entries.length > 0 && entries.length < 500);
   // The newest requests stay.
-  assert.ok(entries.some((entry: any) => entry.request.url.startsWith('https://a.example/499/')));
+  assert.ok(entries.some((entry: any) => entry.request.url.startsWith('https://app.example.com/499/')));
 });
 
 test('bundle that cannot be trimmed enough ends with capture.error too-large', async () => {
   const bg = await loadBackground({
     settings: { enabled: true, recordBodies: false, bufferMs: 300_000 },
     collect: () => ({
-      page: { url: 'https://a.example/', title: 'ž'.repeat(9_000_000), userAgent: 'u', language: 'cs', geometry: { screenX: 0, screenY: 0, outerWidth: 1, outerHeight: 1, innerWidth: 1, innerHeight: 1, devicePixelRatio: 1, scrollX: 0, scrollY: 0 } },
+      page: { url: 'https://app.example.com/', title: 'ž'.repeat(9_000_000), userAgent: 'u', language: 'cs', geometry: { screenX: 0, screenY: 0, outerWidth: 1, outerHeight: 1, innerWidth: 1, innerHeight: 1, devicePixelRatio: 1, scrollX: 0, scrollY: 0 } },
       entries: [],
     }),
   });
@@ -42,8 +42,8 @@ test('bundle that cannot be trimmed enough ends with capture.error too-large', a
 });
 
 test('trimming drops bodies first, keeps the newest entries and the full summary', () => {
-  const page = { url: 'https://a.example/', title: 'T', userAgent: 'u', language: 'cs', geometry: { screenX: 0, screenY: 0, outerWidth: 1, outerHeight: 1, innerWidth: 1, innerHeight: 1, devicePixelRatio: 1, scrollX: 0, scrollY: 0 } };
-  const network = Array.from({ length: 40 }, (_, index) => ({ requestId: String(index), tabId: 1, url: `https://a.example/${index}`, method: 'GET', type: 'image', startTime: 1_000 + index, statusCode: 500 }));
+  const page = { url: 'https://app.example.com/', title: 'T', userAgent: 'u', language: 'cs', geometry: { screenX: 0, screenY: 0, outerWidth: 1, outerHeight: 1, innerWidth: 1, innerHeight: 1, devicePixelRatio: 1, scrollX: 0, scrollY: 0 } };
+  const network = Array.from({ length: 40 }, (_, index) => ({ requestId: String(index), tabId: 1, url: `https://app.example.com/${index}`, method: 'GET', type: 'image', startTime: 1_000 + index, statusCode: 500 }));
   const entries = Array.from({ length: 40 }, (_, index) => ({ kind: 'console' as const, time: 1_000 + index, level: 'error' as const, args: ['x'.repeat(500)], url: page.url }));
   const elements = [{ selector: '#a', tag: 'button', rect: { x: 0, y: 0, width: 1, height: 1 }, depth: 0 }];
   const input = { page, network, entries, elements, policy: { ...DEFAULT_POLICY, includeBodies: true }, extensionVersion: '0', now: 0 };
@@ -64,16 +64,16 @@ test('trimming drops bodies first, keeps the newest entries and the full summary
   assert.equal(bundle.summary.requestCount, 40);
   assert.equal(bundle.elements?.length, 1);
   const urls = (bundle.har as any).log.entries.map((entry: any) => entry.request.url);
-  assert.ok(urls.includes('https://a.example/39'));
-  assert.ok(!urls.includes('https://a.example/0'));
+  assert.ok(urls.includes('https://app.example.com/39'));
+  assert.ok(!urls.includes('https://app.example.com/0'));
   assert.equal(bundle.console.at(-1)?.time, 1_039);
 });
 
 test('trimming drops the largest bodies first and keeps the small ones', () => {
-  const page = { url: 'https://a.example/', title: 'T', userAgent: 'u', language: 'cs', geometry: { screenX: 0, screenY: 0, outerWidth: 1, outerHeight: 1, innerWidth: 1, innerHeight: 1, devicePixelRatio: 1, scrollX: 0, scrollY: 0 } };
+  const page = { url: 'https://app.example.com/', title: 'T', userAgent: 'u', language: 'cs', geometry: { screenX: 0, screenY: 0, outerWidth: 1, outerHeight: 1, innerWidth: 1, innerHeight: 1, devicePixelRatio: 1, scrollX: 0, scrollY: 0 } };
   const entries = [
-    { kind: 'request' as const, time: 1, api: 'fetch' as const, method: 'GET', url: 'https://a.example/big', status: 200, responseType: 'application/json', responseBody: JSON.stringify({ data: 'x'.repeat(50_000) }) },
-    { kind: 'request' as const, time: 2, api: 'fetch' as const, method: 'GET', url: 'https://a.example/small', status: 200, responseType: 'application/json', responseBody: '{"ok":true}' },
+    { kind: 'request' as const, time: 1, api: 'fetch' as const, method: 'GET', url: 'https://app.example.com/big', status: 200, responseType: 'application/json', responseBody: JSON.stringify({ data: 'x'.repeat(50_000) }) },
+    { kind: 'request' as const, time: 2, api: 'fetch' as const, method: 'GET', url: 'https://app.example.com/small', status: 200, responseType: 'application/json', responseBody: '{"ok":true}' },
   ];
   const input = { page, network: [], entries, policy: { ...DEFAULT_POLICY, includeBodies: true }, extensionVersion: '0', now: 0 };
   const bundle = buildFittingBundle(input, 20_000)!;
@@ -89,18 +89,18 @@ test('network buffer of one tab is capped by size', async () => {
   await tick();
   const path = 'a'.repeat(50_000);
   for (let index = 0; index < 200; index++) {
-    bg.chrome.webRequest.onBeforeRequest.fire({ requestId: String(index), tabId: 1, url: `https://a.example/${index}/${path}`, method: 'GET', type: 'image', timeStamp: Date.now() });
+    bg.chrome.webRequest.onBeforeRequest.fire({ requestId: String(index), tabId: 1, url: `https://app.example.com/${index}/${path}`, method: 'GET', type: 'image', timeStamp: Date.now() });
   }
   const reply = await bg.request({ type: 'capture.request', id: '1' });
   const entries = reply.bundle.har.log.entries;
   assert.ok(entries.length < 100, `${entries.length} entries`);
-  assert.ok(entries.some((entry: any) => entry.request.url.startsWith('https://a.example/199/')));
+  assert.ok(entries.some((entry: any) => entry.request.url.startsWith('https://app.example.com/199/')));
 });
 
 test('partial trimming skips bodies that are already markers', () => {
-  const page = { url: 'https://a.example/', title: 'T', userAgent: 'u', language: 'cs', geometry: { screenX: 0, screenY: 0, outerWidth: 1, outerHeight: 1, innerWidth: 1, innerHeight: 1, devicePixelRatio: 1, scrollX: 0, scrollY: 0 } };
-  const truncated = Array.from({ length: 5 }, (_, index) => ({ kind: 'request' as const, time: index, api: 'fetch' as const, method: 'GET', url: `https://a.example/js${index}`, status: 200, responseType: 'text/javascript', responseBody: 'x'.repeat(100_000), truncated: true }));
-  const json = Array.from({ length: 5 }, (_, index) => ({ kind: 'request' as const, time: 10 + index, api: 'fetch' as const, method: 'GET', url: `https://a.example/api${index}`, status: 200, responseType: 'application/json', responseBody: JSON.stringify({ data: 'y'.repeat(index === 0 ? 30_000 : 1_000) }) }));
+  const page = { url: 'https://app.example.com/', title: 'T', userAgent: 'u', language: 'cs', geometry: { screenX: 0, screenY: 0, outerWidth: 1, outerHeight: 1, innerWidth: 1, innerHeight: 1, devicePixelRatio: 1, scrollX: 0, scrollY: 0 } };
+  const truncated = Array.from({ length: 5 }, (_, index) => ({ kind: 'request' as const, time: index, api: 'fetch' as const, method: 'GET', url: `https://app.example.com/js${index}`, status: 200, responseType: 'text/javascript', responseBody: 'x'.repeat(100_000), truncated: true }));
+  const json = Array.from({ length: 5 }, (_, index) => ({ kind: 'request' as const, time: 10 + index, api: 'fetch' as const, method: 'GET', url: `https://app.example.com/api${index}`, status: 200, responseType: 'application/json', responseBody: JSON.stringify({ data: 'y'.repeat(index === 0 ? 30_000 : 1_000) }) }));
   const input = { page, network: [], entries: [...truncated, ...json], policy: { ...DEFAULT_POLICY, includeBodies: true }, extensionVersion: '0', now: 0 };
   const full = bundleBytes(buildFittingBundle(input));
   const bundle = buildFittingBundle(input, full - 10_000)!;

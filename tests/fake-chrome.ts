@@ -66,6 +66,8 @@ export interface FakeChromeOptions {
   settings?: Record<string, unknown>;
   session?: Record<string, unknown>;
   windows?: FakeWindow[];
+  // Window ID that chrome.windows.getLastFocused returns; default the focused one.
+  lastFocused?: number;
   // Content script reply to collect, by tab ID.
   collect?: (tabId: number) => unknown;
   // Content script reply to recorder-status, by tab ID.
@@ -128,7 +130,10 @@ export function installFakeChrome(options: FakeChromeOptions = {}) {
         return [];
       },
     },
-    windows: { getAll: async () => structuredClone(windows) },
+    windows: {
+      getAll: async () => structuredClone(windows),
+      getLastFocused: async () => structuredClone(options.lastFocused !== undefined ? windows.find((window) => window.id === options.lastFocused) ?? { id: options.lastFocused } : windows.find((window) => window.focused) ?? windows[0]),
+    },
     webRequest: {
       onBeforeRequest: new FakeEvent(),
       onBeforeSendHeaders: new FakeEvent(),

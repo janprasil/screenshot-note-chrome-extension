@@ -317,24 +317,39 @@ async function pickTab(input: unknown): Promise<chrome.tabs.Tab | undefined> {
     target = undefined;
   }
 
+  // Several windows may share the bounds or the title; ambiguity decides the window title, then the last focused window.
+  const titled = (window: chrome.windows.Window, title: string) => {
+    const tab = activeTab(window);
+    return !!tab?.title && (title === tab.title || title.startsWith(tab.title));
+  };
+  const decide = async (candidates: chrome.windows.Window[]): Promise<chrome.tabs.Tab | undefined | null> => {
+    if (candidates.length === 0) return null;
+    if (candidates.length === 1) return activeTab(candidates[0]);
+    const byTitle = target?.windowTitle ? candidates.filter((window) => titled(window, target!.windowTitle!)) : [];
+    if (byTitle.length === 1) return activeTab(byTitle[0]);
+    const pool = byTitle.length > 1 ? byTitle : candidates;
+    const last = await chrome.windows.getLastFocused().catch(() => undefined);
+    const focused = pool.find((window) => window.id !== undefined && window.id === last?.id);
+    // Without a clear winner no context is attached rather than one from another window.
+    return focused ? activeTab(focused) : undefined;
+  };
+
   if (target?.windowBounds) {
     const bounds = target.windowBounds;
-    const match = windows.find(
+    const matches = windows.filter(
       (window) =>
         Math.abs((window.left ?? 0) - bounds.x) <= 8 &&
         Math.abs((window.top ?? 0) - bounds.y) <= 8 &&
         Math.abs((window.width ?? 0) - bounds.width) <= 8 &&
         Math.abs((window.height ?? 0) - bounds.height) <= 8,
     );
-    if (match) return activeTab(match);
+    const picked = await decide(matches);
+    if (picked !== null) return picked;
   }
   if (target?.windowTitle) {
     const title = target.windowTitle;
-    const match = windows.find((window) => {
-      const tab = activeTab(window);
-      return tab?.title && (title === tab.title || title.startsWith(tab.title));
-    });
-    if (match) return activeTab(match);
+    const picked = await decide(windows.filter((window) => titled(window, title)));
+    if (picked !== null) return picked;
   }
   const focused = windows.find((window) => window.focused) ?? windows[0];
   return focused ? activeTab(focused) : undefined;

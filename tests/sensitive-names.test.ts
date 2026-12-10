@@ -38,3 +38,27 @@ test('query parameter names are matched by sensitive pattern', () => {
   assert.doesNotMatch(redactUrl('https://a.example/#/cb?refreshToken=S1', DEFAULT_POLICY), /S1/);
   assert.doesNotMatch(redactUrl('https://a.example/?%74oken=S1&PHPSESSID=S2&pwd=S3&ticket=S4', DEFAULT_POLICY), /S\d/);
 });
+
+test('body and console redaction share the key pattern and hide JWTs and card numbers by value', async () => {
+  const { redactBody, redactSecretsInText } = await import('../src/lib/redact.ts');
+  const policy = { ...DEFAULT_POLICY, includeBodies: true };
+  const form = redactBody('credential=eyJhbGciOiJSUzI1NiJ9.UEFZTE9BRA.c2ln&SAMLResponse=PHNhbWxwOlJlc3BvbnNlPg%3D%3D&shipping=fast', policy).text!;
+  assert.doesNotMatch(form, /eyJhbGci|PHNhbWxw/);
+  assert.match(form, /shipping=fast/);
+  const json = JSON.parse(redactBody(JSON.stringify({ jwt: 'x', assertion: 'x', code_verifier: 'x', cvc: '123', cc_number: '4111', pan: '4111', pin: '1234', iban: 'CZ65', cookie: 'sid=1', ssn: '1', company: 'ACME', note: '4111 1111 1111 1111', id: 'eyJhbGciOiJIUzI1NiJ9.e30.sig' }), policy).text!);
+  for (const key of ['jwt', 'assertion', 'code_verifier', 'cvc', 'cc_number', 'pan', 'pin', 'iban', 'cookie', 'ssn', 'note', 'id']) assert.equal(json[key], REDACTED, key);
+  assert.equal(json.company, 'ACME');
+  const text = redactSecretsInText('{"credential":"eyJ.a.b","cookie":"sid=1","order":"1234567890123"} token eyJhbGciOiJIUzI1NiJ9.e30.c2ln card 4111-1111-1111-1111', DEFAULT_POLICY);
+  assert.doesNotMatch(text, /sid=1|eyJhbGci|4111-1111/);
+  assert.match(text, /1234567890123/);
+});
+
+test('token-like path segments, capability URLs and URLs in other headers are redacted', () => {
+  assert.equal(redactUrl('https://hooks.slack.com/services/T000/B000/XXXXSECRET', DEFAULT_POLICY), `https://hooks.slack.com/services/${REDACTED}`);
+  assert.equal(redactUrl('https://discord.com/api/webhooks/123/abcDEF', DEFAULT_POLICY), `https://discord.com/api/webhooks/123/${REDACTED}`);
+  assert.equal(redactUrl('https://app.test/reset/Qx7kP2mZ9vL4tR8wN3bY6c', DEFAULT_POLICY), `https://app.test/reset/${REDACTED}`);
+  const kept = 'https://app.test/blog/release-notes-for-version-2024/8d3f0c1e-1b2a-4c3d-9e8f-0a1b2c3d4e5f';
+  assert.equal(redactUrl(kept, DEFAULT_POLICY), kept);
+  const [link] = redactHeaders([{ name: 'Link', value: '<https://cdn.test/x?token=abc>; rel=preload' }], DEFAULT_POLICY);
+  assert.doesNotMatch(link.value, /abc/);
+});

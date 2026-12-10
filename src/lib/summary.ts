@@ -1,4 +1,4 @@
-import { pairPageRequests } from './har.ts';
+import { pairPageRequests, siteOf } from './har.ts';
 import { redactUrl, redactUrlsInText } from './redact.ts';
 import type { CapturePolicy, CaptureSummary, ConsoleEntry, ErrorEntry, NetworkEntry, PageRequestEntry } from './types.ts';
 
@@ -9,10 +9,23 @@ export function summarize(
   network: NetworkEntry[],
   pageRequests: PageRequestEntry[],
   policy: CapturePolicy,
+  pageUrl = '',
 ): CaptureSummary {
   const failed: CaptureSummary['failedRequests'] = [];
+  const pageSite = siteOf(pageUrl);
   for (const entry of network) {
     if ((entry.statusCode ?? 0) >= 400 || entry.error) {
+      // Another site's request keeps only its origin, like in the HAR.
+      if (pageSite === undefined || siteOf(entry.url) !== pageSite) {
+        let origin = '';
+        try {
+          origin = new URL(entry.url).origin;
+        } catch {
+          // Unparsable URL stays empty.
+        }
+        failed.push({ method: entry.method, url: origin === 'null' ? '' : origin, status: entry.statusCode });
+        continue;
+      }
       failed.push({ method: entry.method, url: redactUrl(entry.url, policy), status: entry.statusCode, error: entry.error && redactUrlsInText(entry.error, policy) });
     }
   }

@@ -83,3 +83,23 @@ test('capture.request cannot switch off cookie redaction or read inactive tabs',
   const badType = await bg.request({ type: 'capture.request', id: '3', target: { tabId: '3', windowTitle: 'Other' } });
   assert.equal(badType.bundle.page.url, 'https://app.example.com/');
 });
+
+test('windows with the same bounds are told apart by title, then by the last focused one, never guessed', async () => {
+  const win = (id: number, title: string) => ({
+    id, focused: false, left: 0, top: 25, width: 1440, height: 875,
+    tabs: [{ id: id * 10, windowId: id, active: true, url: `https://${title.toLowerCase()}.example.com/`, title }],
+  });
+  const bounds = { x: 0, y: 25, width: 1440, height: 875 };
+  const two = [win(1, 'Bank'), win(2, 'App')];
+
+  let bg = await loadBackground({ settings: { enabled: true, recordBodies: false, bufferMs: 300_000 }, windows: two, lastFocused: 1 });
+  let reply = await bg.request({ type: 'capture.request', id: '1', target: { windowBounds: bounds, windowTitle: 'App - Google Chrome' } });
+  assert.equal(reply.bundle.page.url, 'https://app.example.com/');
+
+  reply = await bg.request({ type: 'capture.request', id: '2', target: { windowBounds: bounds, windowTitle: 'Something else' } });
+  assert.equal(reply.bundle.page.url, 'https://bank.example.com/');
+
+  bg = await loadBackground({ settings: { enabled: true, recordBodies: false, bufferMs: 300_000 }, windows: two, lastFocused: 99 });
+  reply = await bg.request({ type: 'capture.request', id: '3', target: { windowBounds: bounds } });
+  assert.notEqual(reply.type, 'capture.result');
+});

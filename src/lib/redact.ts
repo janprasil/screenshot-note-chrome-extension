@@ -1,4 +1,5 @@
 import { AUTH_HEADERS, BENIGN_HEADERS, COOKIE_HEADERS, SENSITIVE_NAME_PATTERN } from './defaults.ts';
+import { isSecretValue, isSensitiveKeyName, redactSecretValues } from './sensitive.ts';
 import type { CapturePolicy, Header } from './types.ts';
 
 export const REDACTED = '[redacted]';
@@ -51,6 +52,8 @@ export function redactHeaders(headers: Header[] | undefined, policy: CapturePoli
         }),
       };
     }
+    // Other headers with a URL inside, e.g. Link.
+    if (value.includes('://')) return { name, value: redactUrlsInText(value, policy) };
     return { name, value };
   });
 }
@@ -79,10 +82,37 @@ export function redactUrl(url: string, policy: CapturePolicy): string {
     query = base.slice(queryIndex + 1);
     base = base.slice(0, queryIndex);
   }
-  let output = redactUserInfo(base);
+  let output = redactPath(redactUserInfo(base));
   if (query !== undefined) output += `?${redactParams(query, sensitive)}`;
   if (fragment !== undefined) output += `#${redactFragment(fragment, sensitive)}`;
   return output;
+}
+
+// Webhook and similar capability URLs; everything after the prefix is the secret.
+const CAPABILITY_PATHS: [RegExp, number][] = [
+  [/^(?:[a-z][\w+.-]*:)?\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\//i, 0],
+  [/^(?:[a-z][\w+.-]*:)?\/\/(?:[\w-]+\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/[^/]+\//i, 0],
+  [/^(?:[a-z][\w+.-]*:)?\/\/(?:[\w-]+\.)?screenshotnote\.com\/s\//i, 0],
+];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Path segments that look like a token (long, mixed letters and digits, not a UUID or a word slug). */
+function tokenSegment(segment: string): boolean {
+  if (segment.length < 20 || !/^[A-Za-z0-9_~.%-]+$/.test(segment) || UUID.test(segment)) return false;
+  if (!/\d/.test(segment) || !/[A-Za-z]/.test(segment)) return /^[0-9a-f]{32,}$/i.test(segment);
+  // A slug of words (`release-notes-2024-final`) has short parts split by dashes.
+  return (segment.match(/-/g)?.length ?? 0) <= 1;
+}
+
+/** Redacts known capability URLs and token-like path segments. */
+function redactPath(base: string): string {
+  for (const [prefix] of CAPABILITY_PATHS) {
+    const match = prefix.exec(base);
+    if (match) return match[0] + REDACTED;
+  }
+  const start = /^(?:[a-z][\w+.-]*:)?\/\/[^/]*/i.exec(base)?.[0].length ?? 0;
+  const path = base.slice(start);
+  return base.slice(0, start) + path.split('/').map((segment) => (tokenSegment(segment) ? REDACTED : segment)).join('/');
 }
 
 function redactUserInfo(base: string): string {
@@ -143,9 +173,6 @@ export const NESTED_OMITTED = '[nested value omitted]';
 // The extension's own body markers are sent unchanged.
 const BODY_MARKERS = new Set(['[binary body]', '[file upload]', '[file]', BODY_UNPARSED, BODY_TRUNCATED, BODY_TOO_LARGE]);
 
-// A body key is sensitive when it contains any of these parts.
-const SENSITIVE_BODY_PARTS = ['pass', 'pwd', 'secret', 'token', 'otp', 'cvv', 'card', 'auth', 'key', 'session'];
-
 // How deep JSON or form data nested in values is searched.
 const MAX_NESTING = 3;
 
@@ -174,7 +201,7 @@ function sensitiveBodyKey(policy: CapturePolicy): Sensitive {
   const keys = new Set(policy.redactBodyKeys.map((key) => key.toLowerCase()));
   return (key) => {
     const lower = key.toLowerCase();
-    return keys.has(lower) || SENSITIVE_BODY_PARTS.some((part) => lower.includes(part));
+    return keys.has(lower) || isSensitiveKeyName(key);
   };
 }
 
@@ -192,7 +219,7 @@ export function redactSecretsInText(text: string, policy: CapturePolicy): string
       // A non-sensitive object or array can hold sensitive keys inside.
       return value.startsWith('{') || value.startsWith('[') ? `"${key}"${separator}${value[0]}${pairs(value.slice(1))}` : match;
     });
-  return pairs(redactUrlsInText(text, policy).replace(TEXT_AUTH, (_match, scheme: string) => `${scheme} ${REDACTED}`));
+  return redactSecretValues(pairs(redactUrlsInText(text, policy).replace(TEXT_AUTH, (_match, scheme: string) => `${scheme} ${REDACTED}`)), REDACTED);
 }
 
 function redactStructured(body: string, sensitive: Sensitive, mimeType: string, depth: number): string | undefined {
@@ -233,8 +260,9 @@ function redactForm(text: string, sensitive: Sensitive, depth: number): string {
       const index = part.indexOf('=');
       if (index <= 0) return part;
       const name = part.slice(0, index);
-      if (sensitive(decodeName(name))) return `${name}=${encodeURIComponent(REDACTED)}`;
-      const nested = redactNested(decodeName(part.slice(index + 1)), sensitive, depth);
+      const value = decodeName(part.slice(index + 1));
+      if (sensitive(decodeName(name)) || isSecretValue(value)) return `${name}=${encodeURIComponent(REDACTED)}`;
+      const nested = redactNested(value, sensitive, depth);
       return nested === undefined ? part : `${name}=${encodeURIComponent(nested)}`;
     })
     .join('&');
@@ -276,7 +304,7 @@ function redactMultipart(body: string, sensitive: Sensitive, depth: number): str
     if (name === undefined) return undefined;
     let redacted: string;
     if (/(?:^|;)\s*filename\*?=/i.test(disposition!)) redacted = '[file]';
-    else if (sensitive(name)) redacted = REDACTED;
+    else if (sensitive(name) || isSecretValue(value)) redacted = REDACTED;
     else if (/^content-type:.*x-www-form-urlencoded/im.test(head) && isFormBody(value.trim(), true)) redacted = redactForm(value.trim(), sensitive, depth + 1);
     else redacted = redactNested(value, sensitive, depth) ?? value;
     output.push(`\r\n${head}\r\n\r\n${redacted}`);
@@ -294,7 +322,8 @@ const PAIR_NAME_KEYS = ['name', 'field', 'key', 'id'];
 
 function redactJson(value: unknown, sensitive: Sensitive, depth: number): unknown {
   if (Array.isArray(value)) return value.map((item) => redactJson(item, sensitive, depth));
-  if (typeof value === 'string') return redactNested(value, sensitive, depth) ?? value;
+  if (typeof value === 'string') return isSecretValue(value) ? REDACTED : (redactNested(value, sensitive, depth) ?? value);
+  if (typeof value === 'number' && isSecretValue(String(value))) return REDACTED;
   if (value && typeof value === 'object') {
     const record = value as Record<string, unknown>;
     const pairIsSensitive = PAIR_NAME_KEYS.some((key) => typeof record[key] === 'string' && sensitive(record[key] as string));

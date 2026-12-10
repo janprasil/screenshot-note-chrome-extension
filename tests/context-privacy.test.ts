@@ -39,7 +39,7 @@ test('console text hides tokens and cookies logged as JSON', () => {
 test('JWTs and card numbers are hidden whatever the key', () => {
   const text = redactBody(JSON.stringify({ note: jwt, ref: '4111 1111 1111 1111', order: '1234567890' }), bodies).text!;
   assert.doesNotMatch(text, /eyJzdWIiOiIxMjMifQ|4111 1111 1111 1111/);
-  // Číslo bez platného Luhnova součtu (číslo objednávky) zůstane.
+  // A number without a valid Luhn sum (an order number) stays.
   assert.match(text, /1234567890/);
   assert.doesNotMatch(redactSecretsInText(`token issued ${jwt}`, DEFAULT_POLICY), /eyJzdWIiOiIxMjMifQ/);
 });
@@ -77,7 +77,7 @@ async function twinCapture(target: Record<string, unknown>) {
   const windows = twinWindows();
   const bg = await loadBackground({ settings: { enabled: true, recordBodies: false, bufferMs: 300_000 }, windows,
     collect: (tabId) => ({ page: tabId === 1 ? page('https://bank.example/', 'Bank') : page('https://app.example/', 'App'), entries: [] }) });
-  // Oprava může ptát Chrome na naposledy aktivní okno.
+  // The last focused window may decide.
   (bg.chrome.windows as any).getLastFocused = async () => structuredClone(windows[1]);
   await tick();
   return bg.request({ type: 'capture.request', id: 'twin', target });

@@ -97,13 +97,22 @@ const CAPABILITY_PATHS: [RegExp, number][] = [
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Path segments that look like a token (long, mixed letters and digits, not a UUID or a word slug). */
-function tokenSegment(segment: string): boolean {
-  if (segment.length < 20 || !/^[A-Za-z0-9_~.-]+$/.test(segment) || UUID.test(segment)) return false;
+function tokenSegment(raw: string): boolean {
+  let segment = raw;
+  try {
+    segment = decodeURIComponent(raw);
+  } catch {
+    // Broken escapes are checked as they are.
+  }
+  if (/^eyJ[\w-]{2,}\.[\w-]{2,}\./.test(segment)) return true;
+  if (segment.length < 20 || !/^[A-Za-z0-9_~.+/=%-]+$/.test(segment) || UUID.test(segment)) return false;
   // File names (`main.a1b2c3d4.js`, `IMG_20241210_123456.jpg`) stay.
   if (/\.[A-Za-z][A-Za-z0-9]{0,4}$/.test(segment)) return false;
+  // A slug (`release-notes-2024-final`, `notes_2024_v2`) splits into words and numbers; a random token does not.
+  const parts = segment.split(/[-_.~]/);
+  if (parts.length > 1 && parts.every((part) => /^(?:[A-Z]?[a-z]*|[A-Z]+|\d+|[a-z]{1,3}\d{1,4})$/.test(part))) return false;
   if (!/\d/.test(segment) || !/[A-Za-z]/.test(segment)) return /^[0-9a-f]{32,}$/i.test(segment);
-  // A slug of words (`release-notes-2024-final`, `notes_2024_v2`) has parts split by separators.
-  return (segment.match(/[-_.]/g)?.length ?? 0) <= 1;
+  return true;
 }
 
 /** Redacts known capability URLs and token-like path segments. */

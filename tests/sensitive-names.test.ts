@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_POLICY } from '../src/lib/defaults.ts';
-import { REDACTED, redactHeaders, redactUrl } from '../src/lib/redact.ts';
+import { REDACTED, redactBody, redactHeaders, redactUrl } from '../src/lib/redact.ts';
 
 test('header names are matched by sensitive pattern, not only the exact list', () => {
   const names = ['Cf-Access-Jwt-Assertion', 'DPoP', 'X-Ms-Client-Principal', 'PRIVATE-TOKEN', 'X-Amz-Security-Token', 'Ocp-Apim-Subscription-Key', 'api-key', 'X-CSRFToken', 'X-Session-Id', 'X-Signature', 'X-Goog-Credential', 'X-Password'];
@@ -77,4 +77,14 @@ test('timestamps, class names and file names are not mistaken for secrets', asyn
   for (const url of ['https://cdn.test/assets/main.a1b2c3d4e5f6a7b8c9.js', 'https://app.test/img/IMG_20241210_123456789.jpg', 'https://app.test/blog/release_notes_2024_final_v2']) {
     assert.equal(redactUrl(url, DEFAULT_POLICY), url);
   }
+});
+
+test('path secrets with separators, percent-encoding or JWT shape are still hidden', () => {
+  const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U';
+  for (const url of [`https://app.test/reset/${jwt}`, 'https://app.test/k/sk_live_51H8xYzAbCdEfGh2IjKlMn', 'https://app.test/t/Ab3_dE9x_Qz7Lm2Np4Rs8Tv', 'https://app.test/t/aB3dE9xQz7Lm2Np4Rs8T%2BWx%3D']) {
+    assert.equal(redactUrl(url, DEFAULT_POLICY).includes(REDACTED), true, url);
+  }
+  const json = JSON.parse(redactBody(JSON.stringify({ userSSN: '1', customerSsn: '2' }), { ...DEFAULT_POLICY, includeBodies: true }).text!);
+  assert.equal(json.userSSN, REDACTED);
+  assert.equal(json.customerSsn, REDACTED);
 });

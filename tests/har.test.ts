@@ -62,3 +62,13 @@ test('another site keeps only method, origin, type, status and timing', () => {
   assert.equal(other._resourceType, 'image');
   assert.equal(own.response.headers[0].value, 't');
 });
+
+test("a page's own record of another site's request is not listed again in full", () => {
+  const network: NetworkEntry[] = [{ requestId: '1', tabId: 1, url: 'https://api.other.com/v1/login?x=1', method: 'POST', type: 'xmlhttprequest', startTime: 1_000, endTime: 1_100, statusCode: 200 }];
+  const pages: PageRequestEntry[] = [
+    { kind: 'request', time: 1_005, api: 'fetch', method: 'POST', url: 'https://api.other.com/v1/login?x=1', status: 200, requestBody: '{"a":1}' },
+    { kind: 'request', time: 2_000, api: 'fetch', method: 'GET', url: 'https://sw.other.com/cached/path', status: 200 },
+  ];
+  const har = buildHar({ network, pageRequests: pages, pageUrl: 'https://app.example.com/', pageTitle: 'T', extensionVersion: '0.1.0', policy: { ...DEFAULT_POLICY, includeBodies: true } }) as any;
+  assert.deepEqual(har.log.entries.map((entry: any) => entry.request.url), ['https://api.other.com/', 'https://sw.other.com/']);
+});

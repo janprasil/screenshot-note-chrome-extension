@@ -1,14 +1,15 @@
 // One pattern for sensitive key names in bodies, console text and page-side serialization.
-const KEY_PARTS = /pass|pwd|secret|token|otp|auth|key|session|cookie|csrf|signature|credential|jwt|assertion|saml|verifier|cvv|cvc|csc|card|ccnum|cc_|iban|ssn|oidc|principal|dpop/i;
+const KEY_PARTS = /pass|pwd|secret|token|otp|auth|key|session|cookie|csrf|signature|credential|jwt|assertion|saml|verifier|cvv|cvc|csc|card|ccnum|iban|oidc|principal|dpop/i;
 // Short names that are sensitive only as a whole word, e.g. "pin" but not "shipping".
-const KEY_WORDS = /(?:^|[^a-z])(?:pan|pin|cc)(?:$|[^a-z])|[a-z](?:Pan|Pin)(?:$|[^a-z])/;
+const KEY_WORDS = /(?:^|[^a-z])(?:pan|pin|ssn|cc(?:[_-]?(?:num|number|no))?)(?:$|[^a-z])|[a-z](?:Pan|Pin|Ssn)(?:$|[^a-z])/;
 
 export function isSensitiveKeyName(key: string): boolean {
   return KEY_PARTS.test(key) || KEY_WORDS.test(key) || KEY_WORDS.test(key.toLowerCase());
 }
 
-const JWT = /^eyJ[\w-]{2,}\.[\w-]{2,}\.[\w-]*$/;
-const CARD = /^\d(?:[ -]?\d){12,18}$/;
+const JWT = /^eyJ[\w-]{2,4096}\.[\w-]{2,8192}\.[\w-]{0,1024}$/;
+// Card numbers start with 2–6 (Mastercard, Amex, Visa, Discover, UnionPay…); timestamps and most IDs start with 1.
+const CARD = /^[2-6](?:[ -]?\d){12,18}$/;
 
 /** A JWT or a payment card number (Luhn), hidden whatever its key is. */
 export function isSecretValue(value: string): boolean {
@@ -16,8 +17,8 @@ export function isSecretValue(value: string): boolean {
   return JWT.test(trimmed) || (CARD.test(trimmed) && luhn(trimmed.replace(/\D/g, '')));
 }
 
-const JWT_IN_TEXT = /\beyJ[\w-]{2,}\.[\w-]{2,}\.[\w-]*/g;
-const CARD_IN_TEXT = /(?<![\w.])\d(?:[ -]?\d){12,18}(?![\w.])/g;
+const JWT_IN_TEXT = /\beyJ[\w-]{2,4096}\.[\w-]{2,8192}\.[\w-]{0,1024}/g;
+const CARD_IN_TEXT = /(?<![\w.])[2-6](?:[ -]?\d){12,18}(?![\w.])/g;
 
 /** Replaces JWTs and payment card numbers anywhere in free text. */
 export function redactSecretValues(text: string, replacement: string): string {

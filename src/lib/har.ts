@@ -25,6 +25,8 @@ export function buildHar(input: HarInput): unknown {
   for (const entry of sorted) {
     // Another site's response is something the page itself cannot read; only basics go out.
     if (pageSite === undefined || siteOf(entry.url) !== pageSite) {
+      // The page's own record of the same request is consumed too, so it is not listed again in full.
+      matchPageRequest(entry, input.pageRequests, used);
       try {
         entries.push(crossSiteEntry(entry, pageId));
       } catch {
@@ -47,6 +49,14 @@ export function buildHar(input: HarInput): unknown {
   }
   for (const page of input.pageRequests) {
     if (used.has(page)) continue;
+    if (pageSite === undefined || siteOf(page.url) !== pageSite) {
+      try {
+        entries.push(crossSiteEntry(pageAsNetwork(page), pageId));
+      } catch {
+        // Skip.
+      }
+      continue;
+    }
     try {
       entries.push(pageOnlyEntry(page, pageId, policy));
     } catch {
@@ -182,6 +192,11 @@ export function siteOf(url: string): string | undefined {
   const labels = host.split('.');
   const take = labels.length >= 3 && labels.at(-1)!.length === 2 && SECOND_LEVEL.has(labels.at(-2)!) ? 3 : 2;
   return labels.slice(-take).join('.');
+}
+
+function pageAsNetwork(page: PageRequestEntry): NetworkEntry {
+  return { requestId: '', tabId: -1, url: page.url, method: page.method, type: page.api === 'xhr' ? 'xmlhttprequest' : 'fetch',
+    startTime: page.time, endTime: page.durationMs !== undefined ? page.time + page.durationMs : undefined, statusCode: page.status, error: page.error } as NetworkEntry;
 }
 
 /** Cross-site request: method, origin, type, status and timing only. */

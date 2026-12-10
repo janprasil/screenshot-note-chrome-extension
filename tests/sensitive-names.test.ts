@@ -62,3 +62,19 @@ test('token-like path segments, capability URLs and URLs in other headers are re
   const [link] = redactHeaders([{ name: 'Link', value: '<https://cdn.test/x?token=abc>; rel=preload' }], DEFAULT_POLICY);
   assert.doesNotMatch(link.value, /abc/);
 });
+
+test('timestamps, class names and file names are not mistaken for secrets', async () => {
+  const { redactBody, redactSecretsInText } = await import('../src/lib/redact.ts');
+  const policy = { ...DEFAULT_POLICY, includeBodies: true };
+  const json = JSON.parse(redactBody(JSON.stringify({ createdAt: 1733846400000, at: '1733846400123', className: 'btn', businessName: 'ACME', accountId: 'acc_1', ssn: '1', cc_number: '4', cc: 'a@b' }), policy).text!);
+  assert.equal(json.createdAt, 1733846400000);
+  assert.equal(json.at, '1733846400123');
+  assert.equal(json.className, 'btn');
+  assert.equal(json.businessName, 'ACME');
+  assert.equal(json.ssn, REDACTED);
+  assert.equal(json.cc_number, REDACTED);
+  assert.match(redactSecretsInText('took 1733846400123 ms', DEFAULT_POLICY), /1733846400123/);
+  for (const url of ['https://cdn.test/assets/main.a1b2c3d4e5f6a7b8c9.js', 'https://app.test/img/IMG_20241210_123456789.jpg', 'https://app.test/blog/release_notes_2024_final_v2']) {
+    assert.equal(redactUrl(url, DEFAULT_POLICY), url);
+  }
+});

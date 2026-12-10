@@ -98,10 +98,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Path segments that look like a token (long, mixed letters and digits, not a UUID or a word slug). */
 function tokenSegment(segment: string): boolean {
-  if (segment.length < 20 || !/^[A-Za-z0-9_~.%-]+$/.test(segment) || UUID.test(segment)) return false;
+  if (segment.length < 20 || !/^[A-Za-z0-9_~.-]+$/.test(segment) || UUID.test(segment)) return false;
+  // File names (`main.a1b2c3d4.js`, `IMG_20241210_123456.jpg`) stay.
+  if (/\.[A-Za-z][A-Za-z0-9]{0,4}$/.test(segment)) return false;
   if (!/\d/.test(segment) || !/[A-Za-z]/.test(segment)) return /^[0-9a-f]{32,}$/i.test(segment);
-  // A slug of words (`release-notes-2024-final`) has short parts split by dashes.
-  return (segment.match(/-/g)?.length ?? 0) <= 1;
+  // A slug of words (`release-notes-2024-final`, `notes_2024_v2`) has parts split by separators.
+  return (segment.match(/[-_.]/g)?.length ?? 0) <= 1;
 }
 
 /** Redacts known capability URLs and token-like path segments. */
@@ -323,7 +325,6 @@ const PAIR_NAME_KEYS = ['name', 'field', 'key', 'id'];
 function redactJson(value: unknown, sensitive: Sensitive, depth: number): unknown {
   if (Array.isArray(value)) return value.map((item) => redactJson(item, sensitive, depth));
   if (typeof value === 'string') return isSecretValue(value) ? REDACTED : (redactNested(value, sensitive, depth) ?? value);
-  if (typeof value === 'number' && isSecretValue(String(value))) return REDACTED;
   if (value && typeof value === 'object') {
     const record = value as Record<string, unknown>;
     const pairIsSensitive = PAIR_NAME_KEYS.some((key) => typeof record[key] === 'string' && sensitive(record[key] as string));

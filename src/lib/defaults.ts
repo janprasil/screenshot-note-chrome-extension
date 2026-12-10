@@ -22,7 +22,7 @@ export const AUTH_HEADERS = [
 ];
 
 /** Sensitive header or query parameter name, on top of the exact lists. */
-export const SENSITIVE_NAME_PATTERN = /token|secret|key|auth|session|csrf|signature|credential|password|pass|pwd|otp|jwt|assertion|oidc|principal|appcheck|dpop/i;
+export const SENSITIVE_NAME_PATTERN = /token|secret|key|auth|session|csrf|signature|credential|password|pass|pwd|otp|jwt|assertion|saml|verifier|oidc|principal|appcheck|dpop/i;
 
 // Headers the pattern matches although their value is not sensitive.
 export const BENIGN_HEADERS = ['keep-alive', 'access-control-allow-credentials', 'www-authenticate', 'proxy-authenticate'];

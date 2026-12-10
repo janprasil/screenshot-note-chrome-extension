@@ -23,7 +23,7 @@ export function summarize(
         } catch {
           // Unparsable URL stays empty.
         }
-        failed.push({ method: entry.method, url: origin === 'null' ? '' : origin, status: entry.statusCode });
+        failed.push({ method: entry.method, url: origin === 'null' || !origin ? '' : origin + '/', status: entry.statusCode });
         continue;
       }
       failed.push({ method: entry.method, url: redactUrl(entry.url, policy), status: entry.statusCode, error: entry.error && redactUrlsInText(entry.error, policy) });

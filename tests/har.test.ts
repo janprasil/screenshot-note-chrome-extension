@@ -53,7 +53,7 @@ test('another site keeps only method, origin, type, status and timing', () => {
   ];
   const har = buildHar({ network: crossSite, pageRequests: [], pageUrl: 'https://www.example.co.uk/app', pageTitle: 'T', extensionVersion: '0.1.0', policy: DEFAULT_POLICY }) as any;
   const [other, own] = har.log.entries;
-  assert.equal(other.request.url, 'https://accounts.other.test');
+  assert.equal(other.request.url, 'https://accounts.other.test/');
   assert.equal(other.response.status, 302);
   assert.deepEqual(other.response.headers, []);
   assert.deepEqual(other.request.headers, []);

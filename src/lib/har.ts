@@ -197,7 +197,7 @@ function crossSiteEntry(entry: NetworkEntry, pageId: string) {
     pageref: pageId,
     startedDateTime: new Date(entry.startTime).toISOString(),
     time,
-    request: { method: entry.method, url: origin === 'null' ? '' : origin, httpVersion: '', cookies: [], headers: [], queryString: [], headersSize: -1, bodySize: 0 },
+    request: { method: entry.method, url: origin === 'null' || !origin ? '' : origin + '/', httpVersion: '', cookies: [], headers: [], queryString: [], headersSize: -1, bodySize: 0 },
     response: {
       status: entry.statusCode ?? 0,
       statusText: '',

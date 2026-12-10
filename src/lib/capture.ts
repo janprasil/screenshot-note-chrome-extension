@@ -38,7 +38,7 @@ export function buildBundle(input: BundleInput, summary?: CaptureSummary): Captu
     extensionVersion: input.extensionVersion,
     page: { ...input.page, url: redactUrl(input.page.url, policy) },
     policy,
-    summary: summary ?? summarize(policy.includeConsole ? logs : [], network, policy.includeNetwork ? pageRequests : [], policy),
+    summary: summary ?? summarize(policy.includeConsole ? logs : [], network, policy.includeNetwork ? pageRequests : [], policy, input.page.url),
     console: policy.includeConsole ? logs.map((entry) => redactLogUrls(entry, policy)) : [],
   };
   if (policy.includeNetwork) {

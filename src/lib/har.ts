@@ -18,10 +18,22 @@ export function buildHar(input: HarInput): unknown {
   const pageId = 'page_1';
   const used = new Set<PageRequestEntry>();
   const sorted = input.network.slice().sort((a, b) => a.startTime - b.startTime);
+  const pageSite = siteOf(input.pageUrl);
 
   // A broken entry is skipped; it must not break the whole HAR.
   const entries: { startedDateTime: string }[] = [];
   for (const entry of sorted) {
+    // Another site's response is something the page itself cannot read; only basics go out.
+    if (pageSite === undefined || siteOf(entry.url) !== pageSite) {
+      // The page's own record of the same request is consumed too, so it is not listed again in full.
+      matchPageRequest(entry, input.pageRequests, used);
+      try {
+        entries.push(crossSiteEntry(entry, pageId));
+      } catch {
+        // Skip.
+      }
+      continue;
+    }
     const page = matchPageRequest(entry, input.pageRequests, used);
     try {
       entries.push(toHarEntry(entry, page, pageId, policy));
@@ -37,6 +49,14 @@ export function buildHar(input: HarInput): unknown {
   }
   for (const page of input.pageRequests) {
     if (used.has(page)) continue;
+    if (pageSite === undefined || siteOf(page.url) !== pageSite) {
+      try {
+        entries.push(crossSiteEntry(pageAsNetwork(page), pageId));
+      } catch {
+        // Skip.
+      }
+      continue;
+    }
     try {
       entries.push(pageOnlyEntry(page, pageId, policy));
     } catch {
@@ -152,6 +172,63 @@ function toHarEntry(entry: NetworkEntry, page: PageRequestEntry | undefined, pag
     _initiator: entry.initiator,
     _fromCache: entry.fromCache ?? false,
     _truncated: requestBody.truncated || responseBody.truncated || page?.truncated || undefined,
+  };
+}
+
+// Second-level labels under a country code that act as a public suffix (example.co.uk).
+const SECOND_LEVEL = new Set(['co', 'com', 'net', 'org', 'gov', 'edu', 'ac', 'or', 'ne', 'go', 'gob', 'gv', 'mil']);
+
+/** Approximate registrable domain (eTLD+1) of a URL; undefined for non-HTTP URLs. */
+export function siteOf(url: string): string | undefined {
+  let host: string;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined;
+    host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+  } catch {
+    return undefined;
+  }
+  if (/^[\d.]+$/.test(host) || host.includes(':')) return host;
+  const labels = host.split('.');
+  const take = labels.length >= 3 && labels.at(-1)!.length === 2 && SECOND_LEVEL.has(labels.at(-2)!) ? 3 : 2;
+  return labels.slice(-take).join('.');
+}
+
+function pageAsNetwork(page: PageRequestEntry): NetworkEntry {
+  return { requestId: '', tabId: -1, url: page.url, method: page.method, type: page.api === 'xhr' ? 'xmlhttprequest' : 'fetch',
+    startTime: page.time, endTime: page.durationMs !== undefined ? page.time + page.durationMs : undefined, statusCode: page.status, error: page.error } as NetworkEntry;
+}
+
+/** Cross-site request: method, origin, type, status and timing only. */
+function crossSiteEntry(entry: NetworkEntry, pageId: string) {
+  let origin = '';
+  try {
+    origin = new URL(entry.url).origin;
+  } catch {
+    // Unparsable URL stays empty.
+  }
+  const time = entry.endTime ? Math.max(0, entry.endTime - entry.startTime) : -1;
+  return {
+    pageref: pageId,
+    startedDateTime: new Date(entry.startTime).toISOString(),
+    time,
+    request: { method: entry.method, url: origin === 'null' || !origin ? '' : origin + '/', httpVersion: '', cookies: [], headers: [], queryString: [], headersSize: -1, bodySize: 0 },
+    response: {
+      status: entry.statusCode ?? 0,
+      statusText: '',
+      httpVersion: '',
+      cookies: [],
+      headers: [],
+      content: { size: 0, mimeType: '' },
+      redirectURL: '',
+      headersSize: -1,
+      bodySize: -1,
+      ...(entry.error ? { _error: entry.error.replace(/\S*:\/\/\S*/g, '[url]') } : {}),
+    },
+    cache: {},
+    timings: { send: 0, wait: Math.max(0, time), receive: 0 },
+    _resourceType: entry.type,
+    _crossSite: true,
   };
 }
 

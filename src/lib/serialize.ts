@@ -1,15 +1,14 @@
+import { isSensitiveKeyName } from './sensitive.ts';
 const MAX_ARG_LENGTH = 4_000;
 const MAX_DEPTH = 4;
 const MAX_KEYS = 50;
 // Budget per argument, so a big object does not slow the page down.
 const MAX_NODES = 2_000;
 // Values under a sensitive key are hidden in the page already, including objects and arrays.
-const SENSITIVE_KEY_PARTS = ['pass', 'pwd', 'secret', 'token', 'otp', 'cvv', 'card', 'auth', 'key', 'session', 'cookie', 'jwt', 'credential'];
 const REDACTED = '"[redacted]"';
 
 function isSensitiveKey(key: string): boolean {
-  const lower = key.toLowerCase();
-  return SENSITIVE_KEY_PARTS.some((part) => lower.includes(part));
+  return isSensitiveKeyName(key);
 }
 
 interface Budget {

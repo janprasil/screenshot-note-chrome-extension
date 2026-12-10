@@ -110,7 +110,9 @@ function tokenSegment(raw: string): boolean {
   if (/\.[A-Za-z][A-Za-z0-9]{0,4}$/.test(segment)) return false;
   // A slug (`release-notes-2024-final`, `notes_2024_v2`) splits into words and numbers; a random token does not.
   const parts = segment.split(/[-_.~]/);
-  if (parts.length > 1 && parts.every((part) => /^(?:[A-Z]?[a-z]*|[A-Z]+|\d+|[a-z]{1,3}\d{1,4})$/.test(part))) return false;
+  // Words, numbers, short codes (`SKU12345`, `html5`, `24h2`, `iPhone`); one long random part makes it a token.
+  const wordLike = (part: string) => /^(?:[A-Z]?[a-z]*|[A-Z]+|\d+)$/.test(part) || /^(?:[A-Z0-9]{1,8}|[a-z0-9]{1,8})$/.test(part) || /^(?:[a-z]+\d+[a-z]*|\d+[a-z]+|[a-z]+[A-Z][a-z]+\d*|[A-Z]{1,3}[a-z]{2,}\d{0,2})$/.test(part);
+  if (parts.length > 1 && parts.every(wordLike)) return false;
   if (!/\d/.test(segment) || !/[A-Za-z]/.test(segment)) return /^[0-9a-f]{32,}$/i.test(segment);
   return true;
 }

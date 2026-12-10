@@ -88,3 +88,10 @@ test('path secrets with separators, percent-encoding or JWT shape are still hidd
   assert.equal(json.userSSN, REDACTED);
   assert.equal(json.customerSsn, REDACTED);
 });
+
+test('ordinary slugs with numbers and codes stay readable', () => {
+  for (const slug of ['product-SKU12345-blue', 'iphone-15-pro-max-256gb', 'windows-11-24h2-update-guide', 'covid19-vaccine-update', 'top-10-tips-for-html5-beginners', 'order-ABC123-confirmation', 'my-blog-post-about-OAuth2', 'the-iPhone-16-review-2024']) {
+    const url = `https://app.test/blog/${slug}`;
+    assert.equal(redactUrl(url, DEFAULT_POLICY), url);
+  }
+});

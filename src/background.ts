@@ -93,7 +93,8 @@ function settingsAllow(): RecordingState {
 function dropNetwork(): void {
   pendingBodies.clear();
   tabs.clear();
-  void chrome.storage.session.clear();
+  // Only the buffers; the worker marker must survive (see ready).
+  void chrome.storage.session.get(null).then((saved) => chrome.storage.session.remove(Object.keys(saved).filter((key) => key.startsWith('net:'))));
 }
 
 /** Session start and end from the Mac app. */

@@ -242,3 +242,13 @@ test('after a browser restart the app is not known to run until it answers', asy
   await tick();
   assert.deepEqual(bg.local.data.host, running);
 });
+
+test('dropping the buffers keeps the worker marker', async () => {
+  const bg = await loadBackground({ settings: app });
+  bg.chrome.webRequest.onBeforeRequest.fire(request('kept'));
+  await tick(FLUSH_MS);
+  bg.port.onMessage.fire({ type: 'hello', protocol: 1, app: { running: false } });
+  await tick();
+  assert.deepEqual(netKeys(bg), []);
+  assert.equal(bg.session.data.worker, true, 'a later worker restart is not mistaken for a browser start');
+});

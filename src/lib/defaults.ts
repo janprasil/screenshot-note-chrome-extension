@@ -28,8 +28,9 @@ export function readSettings(stored: unknown): RecorderSettings {
 
 // Settings from 0.1 had an `enabled` switch and no mode.
 function readMode(raw: Record<string, unknown>): RecorderSettings['mode'] {
+  if (raw.enabled === false) return 'off';
   if (raw.mode === 'session' || raw.mode === 'off' || raw.mode === 'app') return raw.mode;
-  return raw.enabled === false ? 'off' : 'app';
+  return 'app';
 }
 
 export const NO_HOST: HostState = { appRunning: false, sessionActive: false };

@@ -24,6 +24,8 @@ const sessions = new Set<string>();
 let appRunning = false;
 // The app announced session messages in its hello.
 let hostSessions = false;
+// This worker has had a hello or a disconnect.
+let hostKnown = false;
 let state: RecordingState = OFF;
 const tabs = new Map<number, { buffer: RingBuffer<Stored>; byId: Map<string, Stored> }>();
 const dirty = new Set<number>();
@@ -34,11 +36,10 @@ let flushTimer: ReturnType<typeof setTimeout> | undefined;
 const ready = (async () => {
   const { settings: stored } = await chrome.storage.local.get('settings');
   settings = readSettings(stored);
-  // A new worker has not heard from the app yet; host messages wait for this block.
-  await chrome.storage.local.set({ host: hostState() });
+  // A new worker has not heard from the app yet. The stored host state and the page recorder stay as the previous
+  // worker left them, so open tabs keep their buffers; the first hello or disconnect replaces them (hostKnown).
   state = recordingState(settings, hostState());
   registerBodyListener();
-  void syncPageRecorder(false);
   const saved = await chrome.storage.session.get(null);
   for (const [key, value] of Object.entries(saved)) {
     if (!key.startsWith('net:')) continue;
@@ -101,7 +102,9 @@ function setSession(id: string, open: boolean): void {
 /** A new hello or a lost connection: all sessions end, the app state is set anew. */
 function resetHost(running: boolean, sessionsSupported: boolean): void {
   hostSessions = sessionsSupported;
-  const changed = appRunning !== running || sessions.size > 0;
+  // The first answer of a new worker is always written: storage may still hold the previous worker's state.
+  const changed = !hostKnown || appRunning !== running || sessions.size > 0;
+  hostKnown = true;
   appRunning = running;
   sessions.clear();
   if (changed) hostChanged();
@@ -594,8 +597,12 @@ chrome.runtime.onMessage.addListener((message: PopupMessage, sender, respond) =>
   // Only extension pages, never content scripts.
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL(''))) return false;
   if (message.type === 'status') {
-    respond({ connected, lastError, host: NATIVE_HOST, appRunning, hostSessions, sessionActive: sessions.size > 0, recording: isRecording(state) });
-    return false;
+    // The popup asks right after saving settings; read them from storage so the answer does not wait for onChanged.
+    void chrome.storage.local.get('settings').then(({ settings: stored }) => {
+      const recording = isRecording(recordingState(readSettings(stored), hostState()));
+      respond({ connected, lastError, host: NATIVE_HOST, appRunning, hostSessions, sessionActive: sessions.size > 0, recording });
+    });
+    return true;
   }
   if (message.type === 'reconnect') {
     if (retryTimer) clearTimeout(retryTimer);

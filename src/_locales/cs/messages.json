@@ -6,7 +6,6 @@
   "buffer": { "message": "Uchovat posledních" },
   "minutes": { "message": "min" },
   "appConnected": { "message": "Připojeno ke Screenshot Note" },
-  "appDisconnected": { "message": "Screenshot Note není připojený" },
   "reconnect": { "message": "Připojit znovu" },
   "export": { "message": "Stáhnout kontext této záložky" },
   "exportHint": { "message": "Cookies, autorizační hlavičky a známá pole s tokeny se ve staženém souboru skryjí." },

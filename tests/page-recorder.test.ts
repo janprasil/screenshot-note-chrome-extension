@@ -11,7 +11,7 @@ async function until(check: () => boolean, timeoutMs = 1_000): Promise<void> {
 }
 
 test('content script hands the channel to the MAIN script and sends config through it', async () => {
-  const content = await loadContent({ enabled: true, recordBodies: true, bufferMs: 300_000 });
+  const content = await loadContent({ recordBodies: true, bufferMs: 300_000 });
   await until(() => content.config.length > 0);
   assert.deepEqual((await content.status()).connected, true);
   assert.deepEqual(content.config.at(-1), { type: 'config', enabled: true, console: true, network: true, recordBodies: true });
@@ -46,7 +46,7 @@ test('a page cannot take over the channel once it is connected', async () => {
 });
 
 test('page recorder is registered only while recording is enabled', async () => {
-  const bg = await loadBackground({ settings: { enabled: true, recordBodies: false, bufferMs: 300_000 }, recorderStatus: () => ({ connected: false }), hostHello: false });
+  const bg = await loadBackground({ settings: { recordBodies: false, bufferMs: 300_000 }, recorderStatus: () => ({ connected: false }), hostHello: false });
   await tick();
   const scripting = bg.chrome.scripting;
   assert.equal(scripting.registered.length, 0, 'nothing before the app says hello');
@@ -64,7 +64,7 @@ test('page recorder is registered only while recording is enabled', async () => 
   assert.equal(scripting.registered.length, 0);
 
   // Switching on adds the recorder to open tabs without a connected recorder.
-  await bg.local.set({ settings: { enabled: true, recordBodies: false, bufferMs: 300_000 } });
+  await bg.local.set({ settings: { recordBodies: false, bufferMs: 300_000 } });
   await tick();
   assert.equal(scripting.registered.length, 1);
   assert.equal(scripting.injected.length, 1);
@@ -74,7 +74,7 @@ test('page recorder is registered only while recording is enabled', async () => 
 test('open tabs that already have a recorder are not injected twice', async () => {
   const bg = await loadBackground({ settings: { enabled: false, recordBodies: false, bufferMs: 300_000 }, recorderStatus: () => ({ connected: true }) });
   await tick();
-  await bg.local.set({ settings: { enabled: true, recordBodies: false, bufferMs: 300_000 } });
+  await bg.local.set({ settings: { recordBodies: false, bufferMs: 300_000 } });
   await tick();
   assert.equal(bg.chrome.scripting.injected.length, 0);
 });

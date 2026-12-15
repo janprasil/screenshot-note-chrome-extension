@@ -6,7 +6,6 @@
   "buffer": { "message": "Keep last" },
   "minutes": { "message": "min" },
   "appConnected": { "message": "Connected to Screenshot Note" },
-  "appDisconnected": { "message": "Screenshot Note is not connected" },
   "reconnect": { "message": "Reconnect" },
   "export": { "message": "Download context of this tab" },
   "exportHint": { "message": "Cookies, auth headers and known token fields are redacted in the download." },

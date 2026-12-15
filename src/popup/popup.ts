@@ -46,7 +46,8 @@ async function refreshStatus(): Promise<void> {
   const status = await chrome.runtime.sendMessage({ type: 'status' });
   const running = Boolean(status?.appRunning);
   $('dot').classList.toggle('on', running);
-  $('status').textContent = chrome.i18n.getMessage(running ? 'appConnected' : 'appDisconnected');
+  // Without the app the hint below says it; the status line would repeat it.
+  $('status').textContent = running ? chrome.i18n.getMessage('appConnected') : '';
   $('status').title = status?.lastError ?? '';
   // Chrome reports a missing or foreign host manifest: the app is not installed or browser context is off in it.
   const missing = !status?.connected && /not found|forbidden/i.test(status?.lastError ?? '');

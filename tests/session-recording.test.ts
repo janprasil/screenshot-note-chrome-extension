@@ -17,7 +17,7 @@ test('stored settings fall back to defaults field by field', () => {
     recordBodies: false, recordConsole: true, recordNetwork: true, bufferMs: 300_000, mode: 'app',
   });
   // Settings from 0.1 have only an enabled switch.
-  assert.equal(readSettings({ enabled: true, recordBodies: true, bufferMs: 60_000 }).mode, 'app');
+  assert.equal(readSettings({ recordBodies: true, bufferMs: 60_000 }).mode, 'app');
   assert.equal(readSettings({ enabled: false }).mode, 'off');
   assert.deepEqual(recordingState(readSettings(session), running), { console: false, network: false, bodies: false });
   assert.deepEqual(recordingState(readSettings({ ...session, recordBodies: true, recordNetwork: false }), { appRunning: true, sessionActive: true }), { console: true, network: false, bodies: false });
@@ -209,4 +209,25 @@ test('content script follows the session state from local storage', async () => 
   content.emit({ kind: 'console', time: Date.now(), level: 'log', args: ['during'], url: 'https://app.example.com/' });
   const { entries } = await content.collect();
   assert.deepEqual(entries.map((entry: any) => entry.args[0]), ['during']);
+});
+
+test('a restarted worker leaves the host state alone until the app answers', async () => {
+  const bg = await loadBackground({ settings: app, host: running, hostHello: false });
+  await tick();
+  assert.deepEqual(bg.local.data.host, running, 'open tabs keep their buffers while the new worker waits');
+  bg.port.onDisconnect.fire();
+  await tick();
+  assert.deepEqual(bg.local.data.host, { appRunning: false, sessionActive: false }, 'a disconnect is written even without a change in this worker');
+});
+
+test('status reflects settings saved just before it is asked', async () => {
+  const bg = await loadBackground({ settings: { ...app, mode: 'off' } });
+  assert.equal((await status(bg)).recording, false);
+  // The popup asks right after saving, before onChanged reaches the worker.
+  bg.local.data.settings = app;
+  assert.equal((await status(bg)).recording, true);
+});
+
+test('a legacy off switch wins over a mode', () => {
+  assert.equal(readSettings({ enabled: false, mode: 'session' }).mode, 'off');
 });

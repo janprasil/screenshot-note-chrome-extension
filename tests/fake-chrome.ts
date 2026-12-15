@@ -74,6 +74,8 @@ export interface FakeChromeOptions {
   recorderStatus?: (tabId: number) => unknown;
   // Hello the simulated host sends after loading: a running app with sessions by default, false for none.
   hostHello?: Record<string, unknown> | false;
+  // Host state a previous worker left in local storage.
+  host?: Record<string, unknown>;
 }
 
 export const RUNNING_APP = { type: 'hello', protocol: 1, app: { version: '4.8.0', running: true }, features: ['session'] };
@@ -83,6 +85,7 @@ export function installFakeChrome(options: FakeChromeOptions = {}) {
   const local = new FakeArea(onChanged, 'local');
   const session = new FakeArea();
   if (options.settings) local.data.settings = options.settings;
+  if (options.host) local.data.host = options.host;
   if (options.session) session.data = structuredClone(options.session);
   const windows = options.windows ?? [
     { id: 1, focused: true, left: 0, top: 0, width: 1200, height: 800, tabs: [{ id: 1, windowId: 1, active: true, url: 'https://app.example.com/', title: 'App' }] },
@@ -201,7 +204,7 @@ class FakeMessageChannel {
 }
 
 /** Loads content.ts with a minimal document and window. */
-export async function loadContent(settings: Record<string, unknown> = { enabled: true, recordBodies: false, bufferMs: 300_000 }, options: { mainFirst?: boolean; host?: Record<string, unknown> } = {}) {
+export async function loadContent(settings: Record<string, unknown> = { recordBodies: false, bufferMs: 300_000 }, options: { mainFirst?: boolean; host?: Record<string, unknown> } = {}) {
   const fake = installFakeChrome({ settings });
   // The background reports the app state through local storage; a running app by default.
   fake.local.data.host = options.host ?? { appRunning: true, sessionActive: false };

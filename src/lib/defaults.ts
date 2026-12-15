@@ -39,8 +39,15 @@ export function recordingState(settings: RecorderSettings, sessionActive: boolea
 
 export const OFF: RecordingState = { console: false, network: false, bodies: false };
 
+/** Anything at all is recorded. */
+export function isRecording(state: RecordingState): boolean {
+  return state.console || state.network;
+}
+
 /** Most session IDs the host may hold open at once. */
 export const MAX_SESSIONS = 32;
+/** Longest accepted session ID. */
+export const MAX_SESSION_ID_CHARS = 200;
 
 export const COOKIE_HEADERS = ['cookie', 'set-cookie'];
 

@@ -1,6 +1,6 @@
 // Service worker: records webRequest traffic per tab and serves capture requests from the Mac app.
 import { MAX_BUNDLE_BYTES, buildFittingBundle } from './lib/capture.ts';
-import { DEFAULT_SETTINGS, MAX_SESSIONS, NATIVE_HOST, OFF, PROTOCOL_VERSION, normalizePolicy, readSettings, recordingState } from './lib/defaults.ts';
+import { DEFAULT_SETTINGS, MAX_SESSION_ID_CHARS, MAX_SESSIONS, NATIVE_HOST, OFF, PROTOCOL_VERSION, isRecording, normalizePolicy, readSettings, recordingState } from './lib/defaults.ts';
 import { BODY_TRUNCATED } from './lib/redact.ts';
 import { RingBuffer } from './lib/ring-buffer.ts';
 import type { CaptureBundle, CapturePolicy, Header, NetworkEntry, RecorderSettings, RecordingState, Rect } from './lib/types.ts';
@@ -30,19 +30,19 @@ const ready = (async () => {
   const { settings: stored } = await chrome.storage.local.get('settings');
   settings = readSettings(stored);
   // A new worker has no host connection yet, so no session is open.
-  await chrome.storage.local.set({ sessionActive: sessions.size > 0 });
-  state = recordingState(settings, sessions.size > 0);
+  await chrome.storage.local.set({ sessionActive: false });
+  state = recordingState(settings, false);
   registerBodyListener();
   void syncPageRecorder(false);
   const saved = await chrome.storage.session.get(null);
   for (const [key, value] of Object.entries(saved)) {
     if (!key.startsWith('net:')) continue;
     const tabId = Number(key.slice(4));
-    const state = tabState(tabId);
-    state.buffer.replace(value as Stored[]);
+    const tab = tabState(tabId);
+    tab.buffer.replace(value as Stored[]);
     // After the worker wakes up, expired entries are pruned from session storage too.
-    state.buffer.prune();
-    for (const entry of state.buffer.toArray()) state.byId.set(entry.requestId, entry);
+    tab.buffer.prune();
+    for (const entry of tab.buffer.toArray()) tab.byId.set(entry.requestId, entry);
     markDirty(tabId);
   }
   if (!state.bodies) clearBodies();
@@ -60,8 +60,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 function applyState(): void {
   const before = state;
   state = recordingState(settings, sessions.size > 0);
-  const page = (value: RecordingState) => value.console || value.network;
-  void syncPageRecorder(!page(before) && page(state));
+  void syncPageRecorder(!isRecording(before) && isRecording(state));
   registerBodyListener();
   if (!state.bodies) clearBodies();
   if (!state.network) dropNetwork();
@@ -99,7 +98,7 @@ const PAGE_RECORDER_ID = 'page-recorder';
 /** The MAIN script is in pages only while console or network is recorded; switching on adds it to open tabs. */
 async function syncPageRecorder(injectOpenTabs: boolean): Promise<void> {
   try {
-    const wanted = state.console || state.network;
+    const wanted = isRecording(state);
     const registered = (await chrome.scripting.getRegisteredContentScripts({ ids: [PAGE_RECORDER_ID] })).length > 0;
     if (wanted && !registered) {
       await chrome.scripting.registerContentScripts([
@@ -110,7 +109,7 @@ async function syncPageRecorder(injectOpenTabs: boolean): Promise<void> {
   } catch {
     // Registration is retried on the next settings change or worker start.
   }
-  if (!(state.console || state.network) || !injectOpenTabs) return;
+  if (!isRecording(state) || !injectOpenTabs) return;
   for (const tab of await chrome.tabs.query({})) {
     if (tab.id === undefined || !/^https?:/.test(tab.url ?? '')) continue;
     // Tabs without a content script or with a connected recorder are skipped.
@@ -411,7 +410,7 @@ function parseTarget(input: unknown): CaptureTarget | undefined {
 
 async function capture(policyInput: unknown, target?: unknown): Promise<CaptureBundle> {
   await ready;
-  if (!state.console && !state.network) throw new CaptureError('disabled', 'Recording is turned off in the extension.');
+  if (!isRecording(state)) throw new CaptureError('disabled', 'Recording is turned off in the extension.');
   const policy = normalizePolicy(policyInput, state);
   const tab = await findTab(target);
   if (tab?.id === undefined) throw new CaptureError('no-tab', 'No browser tab found.');
@@ -476,10 +475,10 @@ class CaptureError extends Error {
 // ---------- native bridge ----------
 
 type HostMessage =
-  | { type: 'hello'; protocol: number; app?: { version: string; running: boolean } }
+  | { type: 'hello'; protocol: number; app?: { version?: string; running?: unknown }; features?: unknown }
   | { type: 'ping'; id: string }
   | { type: 'capture.request'; id: string; policy?: Partial<CapturePolicy>; target?: CaptureTarget }
-  | { type: 'session.start' | 'session.end'; session: string };
+  | { type: 'session.start' | 'session.end'; session?: unknown };
 
 let port: chrome.runtime.Port | undefined;
 let connected = false;
@@ -526,20 +525,19 @@ async function handleHost(message: HostMessage): Promise<void> {
   retryDelay = 5_000;
   if (message.type === 'hello') {
     // Every hello starts afresh: the app re-sends its open sessions after it, an offline hello leaves none.
-    const app = (message as { app?: { running?: unknown }; features?: unknown }).app;
-    const features = (message as { features?: unknown }).features;
+    const { app, features } = message;
     hostSessions = app?.running !== false && Array.isArray(features) && features.includes('session');
     clearSessions();
     return;
   }
   if (message.type === 'session.start' || message.type === 'session.end') {
     await ready;
-    const id = (message as { session?: unknown }).session;
-    if (typeof id === 'string' && id.length > 0 && id.length <= 200) setSession(id, message.type === 'session.start');
+    const id = message.session;
+    if (typeof id === 'string' && id.length > 0 && id.length <= MAX_SESSION_ID_CHARS) setSession(id, message.type === 'session.start');
     return;
   }
   if (message.type === 'ping') {
-    port?.postMessage({ type: 'pong', id: message.id, protocol: PROTOCOL_VERSION, enabled: settings.enabled, recording: state.console || state.network });
+    port?.postMessage({ type: 'pong', id: message.id, protocol: PROTOCOL_VERSION, enabled: settings.enabled, recording: isRecording(state) });
     return;
   }
   if (message.type === 'capture.request') {

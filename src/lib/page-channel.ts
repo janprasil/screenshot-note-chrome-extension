@@ -14,6 +14,11 @@ export interface ChannelConfig {
   recordBodies: boolean;
 }
 
+/** Page fetch/XHR entries belong to network, console messages and errors to console. */
+export function isNetworkEntry(entry: { kind: string }): boolean {
+  return entry.kind === 'request';
+}
+
 /** A window message is a handshake only from the same window and with the right type. */
 export function isChannelMessage(event: MessageEvent, type: string): boolean {
   return event.source === window && typeof event.data === 'object' && event.data !== null && event.data.type === type;

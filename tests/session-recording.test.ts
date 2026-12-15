@@ -90,6 +90,16 @@ test('session messages with a bad ID are ignored', async () => {
   assert.equal(bg.local.data.sessionActive, false);
 });
 
+test('at most MAX_SESSIONS IDs are kept open', async () => {
+  const bg = await loadBackground({ settings: session });
+  await tick();
+  for (let index = 0; index < 33; index++) bg.port.onMessage.fire({ type: 'session.start', session: `s${index}` });
+  // The 33rd ID was refused, so ending the first 32 closes everything.
+  for (let index = 0; index < 32; index++) bg.port.onMessage.fire({ type: 'session.end', session: `s${index}` });
+  await tick();
+  assert.equal(bg.local.data.sessionActive, false);
+});
+
 test('always mode ignores sessions', async () => {
   const bg = await loadBackground({ settings: { ...session, mode: 'always' } });
   await tick();

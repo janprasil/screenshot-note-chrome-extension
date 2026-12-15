@@ -1,7 +1,7 @@
 // Isolated-world content script: buffers page events and answers collect requests.
-import { DEFAULT_SETTINGS, OFF, readSettings, recordingState } from './lib/defaults.ts';
+import { DEFAULT_SETTINGS, OFF, isRecording, readSettings, recordingState } from './lib/defaults.ts';
 import { collectElements, pageGeometry } from './lib/elements.ts';
-import { CHANNEL_ACK, CHANNEL_HELLO, CHANNEL_READY, isChannelMessage, type ChannelConfig } from './lib/page-channel.ts';
+import { CHANNEL_ACK, CHANNEL_HELLO, CHANNEL_READY, isChannelMessage, isNetworkEntry, type ChannelConfig } from './lib/page-channel.ts';
 import { MAX_BUFFER_CHARS, entrySize, sanitizePageEntry } from './lib/page-entry.ts';
 import { RingBuffer } from './lib/ring-buffer.ts';
 import type { PageEntry, PageInfo, RecordingState } from './lib/types.ts';
@@ -51,7 +51,7 @@ let pending: MessagePort[] = [];
 const MAX_PENDING = 4;
 
 function onEntry(data: unknown): void {
-  if (!(state.console || state.network) || typeof data !== 'string' || data.length > MAX_EVENT_CHARS) return;
+  if (!isRecording(state) || typeof data !== 'string' || data.length > MAX_EVENT_CHARS) return;
   try {
     const entry = sanitizePageEntry(JSON.parse(data));
     if (entry && recorded(entry)) buffer.push(state.bodies ? entry : withoutBodies(entry));
@@ -81,7 +81,7 @@ function connect(): void {
 }
 
 function sendConfig(): void {
-  const config: ChannelConfig = { type: 'config', enabled: state.console || state.network, console: state.console, network: state.network, recordBodies: state.bodies };
+  const config: ChannelConfig = { type: 'config', enabled: isRecording(state), console: state.console, network: state.network, recordBodies: state.bodies };
   if (connected) port?.postMessage(config);
 }
 
@@ -90,9 +90,8 @@ window.addEventListener('message', (event) => {
 });
 connect();
 
-/** Page fetch/XHR entries belong to network, console messages and errors to console. */
 function recorded(entry: PageEntry): boolean {
-  return entry.kind === 'request' ? state.network : state.console;
+  return isNetworkEntry(entry) ? state.network : state.console;
 }
 
 let stored: { settings?: unknown; sessionActive?: unknown } = {};
@@ -113,8 +112,9 @@ function withoutBodies(entry: PageEntry): PageEntry {
   return rest;
 }
 
-Promise.all([chrome.storage.local.get('settings'), chrome.storage.local.get('sessionActive')]).then(([a, b]) => {
-  stored = { ...a, ...b, ...stored };
+Promise.all([chrome.storage.local.get('settings'), chrome.storage.local.get('sessionActive')]).then(([settings, session]) => {
+  // A change that arrived before the first read is newer and wins.
+  stored = { ...settings, ...session, ...stored };
   applyState();
 });
 chrome.storage.onChanged.addListener((changes, area) => {

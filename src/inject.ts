@@ -1,6 +1,6 @@
 // Runs in the page's MAIN world at document_start and reports console, errors and fetch/XHR.
 // The background registers it only while recording is on.
-import { CHANNEL_ACK, CHANNEL_HELLO, CHANNEL_READY, isChannelMessage, type ChannelConfig } from './lib/page-channel.ts';
+import { CHANNEL_ACK, CHANNEL_HELLO, CHANNEL_READY, isChannelMessage, isNetworkEntry, type ChannelConfig } from './lib/page-channel.ts';
 import { BODY_TRUNCATED } from './lib/redact.ts';
 import { serializeArg } from './lib/serialize.ts';
 import type { ConsoleLevel, PageEntry } from './lib/types.ts';
@@ -46,7 +46,7 @@ function install(): void {
 
   // Entries go as JSON text so the content script can measure them before parsing.
   const emit = (entry: PageEntry) => {
-    if (!(entry.kind === 'request' ? recordNetwork : recordConsole)) return;
+    if (!(isNetworkEntry(entry) ? recordNetwork : recordConsole)) return;
     try {
       const text = JSON.stringify(entry);
       if (port) port.postMessage(text);

@@ -2,6 +2,7 @@
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+const contract = JSON.parse(readFileSync(new URL('../docs/fixtures/contract.json', import.meta.url), 'utf8'));
 
 const outDir = process.env.SN_DEV_OUT ?? join(homedir(), 'Downloads', 'screenshot-note-dev');
 // Exports hold page data, readable only by the owner.
@@ -47,7 +48,8 @@ process.stdin.on('end', () => process.exit(0));
 
 function handle(message) {
   log(`<- ${message.type}${message.id ? ` ${message.id}` : ''}`);
-  if (message.type === 'hello') send({ type: 'hello', protocol: 1, app: { version: 'dev-host', running: true } });
+  // Same protocol version as the extension and the Mac (docs/fixtures/contract.json).
+  if (message.type === 'hello') send({ type: 'hello', protocol: contract.protocol, app: { version: 'dev-host', running: true } });
   if (message.type === 'capture.result') {
     const base = join(outDir, `capture-${message.id}`);
     writeFileSync(`${base}.json`, JSON.stringify(message.bundle, null, 2), { mode: 0o600 });

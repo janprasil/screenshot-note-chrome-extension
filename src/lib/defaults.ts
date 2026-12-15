@@ -96,7 +96,11 @@ export const DEFAULT_POLICY: CapturePolicy = {
   windowMs: 2 * 60_000,
 };
 
-const MAX_LIST = 200;
+/** Most extra names the host may add to one list, and the longest name (same as the Mac, docs/fixtures/contract.json). */
+export const MAX_LIST = 200;
+export const MAX_NAME_CHARS = 200;
+/** A browser window matches the app's window bounds within this many points (each edge and size). */
+export const WINDOW_TOLERANCE = 8;
 
 /**
  * Policy from the host may only add redaction, never remove it.
@@ -122,11 +126,36 @@ export function normalizePolicy(input: unknown, state: RecordingState): CaptureP
   };
 }
 
-function mergeNames(defaults: string[], extra: unknown): string[] {
+const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+const graphemes = (text: string) => [...segmenter.segment(text)].length;
+
+/** Swift's caseInsensitiveCompare: canonical equivalence and full case folding (straße = STRASSE, é = e\u0301). Dedup and redaction both compare names with it. */
+export const foldName = (name: string) => name.trim().normalize('NFC').toUpperCase().toLowerCase().normalize('NFC');
+const fold = foldName;
+// Swift's CharacterSet.whitespaces (tab, space separators and U+200B) and the Mac's separators (",", ";", CharacterSet.newlines).
+const SWIFT_SPACE = '\\t \\u00A0\\u1680\\u2000-\\u200B\\u202F\\u205F\\u3000';
+const trimSwift = (name: string) => name.replace(new RegExp(`^[${SWIFT_SPACE}]+|[${SWIFT_SPACE}]+$`, 'gu'), '');
+const SEPARATORS = /[,;\n\v\f\r\u0085\u2028\u2029]/u;
+
+/**
+ * The Mac's rule (ContextPolicy.names): split at "," ";" and line breaks, trimmed of Swift whitespace, without
+ * control or format characters, at most MAX_NAME_CHARS grapheme clusters, duplicates compared with foldName
+ * (as redaction does), and at most MAX_LIST accepted extra names, counted after filtering.
+ */
+export function mergeNames(defaults: string[], extra: unknown): string[] {
   const names = [...defaults];
+  const seen = new Set(defaults.map(fold));
   if (!Array.isArray(extra)) return names;
-  for (const name of extra.slice(0, MAX_LIST)) {
-    if (typeof name === 'string' && name.length > 0 && name.length <= 200 && !names.includes(name)) names.push(name);
+  let added = 0;
+  const parts = extra.flatMap((value) => (typeof value === 'string' ? value.split(SEPARATORS) : []));
+  for (const value of parts) {
+    if (added === MAX_LIST) break;
+    const name = trimSwift(value);
+    // Like Swift on the Mac: length in grapheme clusters, CharacterSet.controlCharacters is Cc and Cf.
+    if (!name || graphemes(name) > MAX_NAME_CHARS || /[\p{Cc}\p{Cf}]/u.test(name) || seen.has(fold(name))) continue;
+    seen.add(fold(name));
+    names.push(name);
+    added++;
   }
   return names;
 }

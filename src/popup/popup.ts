@@ -52,7 +52,9 @@ async function refreshStatus(): Promise<void> {
   // Chrome reports a missing or foreign host manifest: the app is not installed or browser context is off in it.
   const missing = !status?.connected && /not found|forbidden/i.test(status?.lastError ?? '');
   $('appHint').hidden = running;
-  $('appHint').textContent = chrome.i18n.getMessage(missing ? 'appMissing' : 'appNotRunning');
+  const notices: Record<string, string> = { extension: 'updateExtension', app: 'updateApp' };
+  const update = notices[status?.protocolNotice ?? ''];
+  $('appHint').textContent = chrome.i18n.getMessage(update ?? (missing ? 'appMissing' : 'appNotRunning'));
   $('download').hidden = !missing;
   // Nothing is recorded, so there is nothing to download.
   $<HTMLButtonElement>('export').disabled = !status?.recording;

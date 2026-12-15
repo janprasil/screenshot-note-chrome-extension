@@ -20,6 +20,8 @@
   "modeApp": { "message": "Průběžně, když běží Screenshot Note" },
   "modeOff": { "message": "Vypnuto" },
   "appNotRunning": { "message": "Screenshot Note neběží. Spusťte aplikaci, aby rozšíření nahrávalo." },
+  "updateExtension": { "message": "Aplikace Screenshot Note je novější než rozšíření. Aktualizujte rozšíření." },
+  "updateApp": { "message": "Rozšíření je novější než aplikace Screenshot Note. Aktualizujte aplikaci." },
   "appMissing": { "message": "Rozšíření potřebuje aplikaci Screenshot Note pro Mac se zapnutým kontextem z prohlížeče." },
   "downloadApp": { "message": "Stáhnout Screenshot Note pro Mac" },
   "disclosure": { "message": "Když běží aplikace Screenshot Note, rozšíření nahrává zprávy konzole a síťové požadavky ve všech záložkách kromě anonymních. Data zůstávají v paměti prohlížeče po dobu nastavenou níže a opustí ji, jen když pořídíte snímek ve Screenshot Note nebo je tady stáhnete. V nabídce „Nahrávat“ můžete nahrávání omezit na dobu relace nebo ho vypnout, níže zvlášť vypnout konzoli nebo síť." },

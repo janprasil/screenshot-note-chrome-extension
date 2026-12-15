@@ -1,6 +1,7 @@
 // Service worker: records webRequest traffic per tab and serves capture requests from the Mac app.
 import { MAX_BUNDLE_BYTES, buildFittingBundle } from './lib/capture.ts';
-import { DEFAULT_SETTINGS, MAX_SESSION_ID_CHARS, MAX_SESSIONS, NATIVE_HOST, OFF, PROTOCOL_VERSION, isRecording, normalizePolicy, readSettings, recordingState } from './lib/defaults.ts';
+import { DEFAULT_SETTINGS, MAX_SESSION_ID_CHARS, MAX_SESSIONS, NATIVE_HOST, OFF, WINDOW_TOLERANCE, isRecording, normalizePolicy, readSettings, recordingState } from './lib/defaults.ts';
+import { captureError, captureResult, extensionHello, hostCompatible, parseHostMessage, pong, protocolMismatch, protocolUpdate, type CaptureErrorCode, type ExtensionToHost } from './lib/messages.ts';
 import type { HostState } from './lib/types.ts';
 import { BODY_TRUNCATED } from './lib/redact.ts';
 import { RingBuffer } from './lib/ring-buffer.ts';
@@ -413,10 +414,10 @@ async function pickTab(input: unknown): Promise<chrome.tabs.Tab | undefined> {
     const bounds = target.windowBounds;
     const matches = windows.filter(
       (window) =>
-        Math.abs((window.left ?? 0) - bounds.x) <= 8 &&
-        Math.abs((window.top ?? 0) - bounds.y) <= 8 &&
-        Math.abs((window.width ?? 0) - bounds.width) <= 8 &&
-        Math.abs((window.height ?? 0) - bounds.height) <= 8,
+        Math.abs((window.left ?? 0) - bounds.x) <= WINDOW_TOLERANCE &&
+        Math.abs((window.top ?? 0) - bounds.y) <= WINDOW_TOLERANCE &&
+        Math.abs((window.width ?? 0) - bounds.width) <= WINDOW_TOLERANCE &&
+        Math.abs((window.height ?? 0) - bounds.height) <= WINDOW_TOLERANCE,
     );
     const picked = await decide(matches);
     if (picked !== null) return picked;
@@ -504,8 +505,8 @@ function fallbackGeometry(tab: chrome.tabs.Tab) {
 }
 
 class CaptureError extends Error {
-  code: string;
-  constructor(code: string, message: string) {
+  code: CaptureErrorCode;
+  constructor(code: CaptureErrorCode, message: string) {
     super(message);
     this.code = code;
   }
@@ -513,15 +514,11 @@ class CaptureError extends Error {
 
 // ---------- native bridge ----------
 
-type HostMessage =
-  | { type: 'hello'; protocol: number; app?: { version?: string; running?: unknown }; features?: unknown }
-  | { type: 'ping'; id: string }
-  | { type: 'capture.request'; id: string; policy?: Partial<CapturePolicy>; target?: CaptureTarget }
-  | { type: 'session.start' | 'session.end'; session?: unknown };
-
 let port: chrome.runtime.Port | undefined;
 let connected = false;
 let lastError: string | undefined;
+// Which side to update after a hello with another protocol.
+let protocolNotice: 'app' | 'extension' | undefined;
 let retryDelay = 5_000;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -534,16 +531,18 @@ function connect(): void {
     scheduleReconnect();
     return;
   }
-  port.onMessage.addListener((message: HostMessage) => void handleHost(message));
+  port.onMessage.addListener((message: unknown) => void handleHost(message));
   port.onDisconnect.addListener(() => {
     lastError = chrome.runtime.lastError?.message ?? 'disconnected';
     port = undefined;
     connected = false;
+    // The next hello decides again; a missing host must not keep an old update notice.
+    protocolNotice = undefined;
     // Without the host nobody can end a session and the app state is unknown; recording stops.
     void ready.then(() => resetHost(false, false));
     scheduleReconnect();
   });
-  port.postMessage({ type: 'hello', protocol: PROTOCOL_VERSION, extensionVersion, browser: navigator.userAgent, features: ['session'] });
+  send(extensionHello(extensionVersion, navigator.userAgent));
 }
 
 function scheduleReconnect(): void {
@@ -554,36 +553,56 @@ function scheduleReconnect(): void {
   retryDelay = Math.min(retryDelay * 2, 5 * 60_000);
 }
 
-async function handleHost(message: HostMessage): Promise<void> {
-  if (!message || typeof message !== 'object') return;
-  connected = true;
-  lastError = undefined;
-  retryDelay = 5_000;
+function send(message: ExtensionToHost): void {
+  port?.postMessage(message);
+}
+
+async function handleHost(input: unknown): Promise<void> {
+  const message = parseHostMessage(input);
+  if (!message) return;
   if (message.type === 'hello') {
+    // Only a hello with the same protocol connects; another protocol is reported and nothing else is accepted.
+    if (!hostCompatible(message.host)) {
+      connected = false;
+      lastError = protocolMismatch(message.host);
+      protocolNotice = protocolUpdate(message.host);
+      await ready;
+      resetHost(false, false);
+      return;
+    }
+    connected = true;
+    lastError = undefined;
+    protocolNotice = undefined;
+    retryDelay = 5_000;
     // Every hello starts afresh: the app re-sends its open sessions after it, an offline hello leaves none.
     await ready;
-    const { app, features } = message;
-    const running = app?.running !== false;
-    resetHost(running, running && Array.isArray(features) && features.includes('session'));
+    const { appRunning: running, features } = message.host;
+    resetHost(running, running && features.includes('session'));
     return;
   }
-  if (message.type === 'session.start' || message.type === 'session.end') {
-    await ready;
-    const id = message.session;
-    if (typeof id === 'string' && id.length > 0 && id.length <= MAX_SESSION_ID_CHARS) setSession(id, message.type === 'session.start');
-    return;
-  }
-  if (message.type === 'ping') {
-    port?.postMessage({ type: 'pong', id: message.id, protocol: PROTOCOL_VERSION, enabled: settings.mode !== 'off', recording: isRecording(state) });
-    return;
-  }
-  if (message.type === 'capture.request') {
-    try {
-      const bundle = await capture(message.policy, message.target);
-      port?.postMessage({ type: 'capture.result', id: message.id, bundle });
-    } catch (error) {
-      const code = error instanceof CaptureError ? error.code : 'internal';
-      port?.postMessage({ type: 'capture.error', id: message.id, code, message: String((error as Error).message ?? error) });
+  // Before a compatible hello the host is unknown; its other messages are ignored.
+  if (!connected) return;
+  switch (message.type) {
+    case 'session.start':
+    case 'session.end': {
+      await ready;
+      const id = message.session;
+      if (id.length > 0 && id.length <= MAX_SESSION_ID_CHARS) setSession(id, message.type === 'session.start');
+      return;
+    }
+    case 'ping':
+      send(pong(message.id, settings.mode !== 'off', isRecording(state)));
+      return;
+    case 'capture.request': {
+      // The reply goes only to the connection that asked, and only while it is still the compatible one.
+      const asked = port;
+      const reply = (answer: ExtensionToHost) => { if (port === asked && connected) send(answer); };
+      try {
+        reply(captureResult(message.id, await capture(message.policy, message.target)));
+      } catch (error) {
+        const code = error instanceof CaptureError ? error.code : 'internal';
+        reply(captureError(message.id, code, String((error as Error).message ?? error)));
+      }
     }
   }
 }
@@ -606,7 +625,7 @@ chrome.runtime.onMessage.addListener((message: PopupMessage, sender, respond) =>
     // The popup asks right after saving settings; read them from storage so the answer does not wait for onChanged.
     void chrome.storage.local.get('settings').then(({ settings: stored }) => {
       const recording = isRecording(recordingState(readSettings(stored), hostState()));
-      respond({ connected, lastError, host: NATIVE_HOST, appRunning, hostSessions, sessionActive: sessions.size > 0, recording });
+      respond({ connected, lastError, protocolNotice, host: NATIVE_HOST, appRunning, hostSessions, sessionActive: sessions.size > 0, recording });
     });
     return true;
   }
@@ -616,6 +635,11 @@ chrome.runtime.onMessage.addListener((message: PopupMessage, sender, respond) =>
     retryDelay = 5_000;
     port?.disconnect();
     port = undefined;
+    // A local disconnect() fires no onDisconnect here: the new port starts unknown, like after a lost connection.
+    connected = false;
+    lastError = undefined;
+    protocolNotice = undefined;
+    void ready.then(() => resetHost(false, false));
     connect();
     respond({ ok: true });
     return false;

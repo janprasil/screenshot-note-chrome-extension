@@ -1,23 +1,69 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readSettings, recordingState } from '../src/lib/defaults.ts';
-import { loadBackground, loadContent } from './fake-chrome.ts';
+import { RUNNING_APP, loadBackground, loadContent } from './fake-chrome.ts';
 
 const tick = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms));
 const FLUSH_MS = 1_100;
-const session = { enabled: true, recordBodies: false, bufferMs: 300_000, mode: 'session', recordConsole: true, recordNetwork: true };
+const session = { recordBodies: false, bufferMs: 300_000, mode: 'session', recordConsole: true, recordNetwork: true };
+const app = { ...session, mode: 'app' };
+const running = { appRunning: true, sessionActive: false };
 const request = (id: string) => ({ requestId: id, tabId: 1, url: `https://app.example.com/${id}`, method: 'GET', type: 'xmlhttprequest', timeStamp: Date.now() });
 const status = (bg: Awaited<ReturnType<typeof loadBackground>>) =>
   new Promise<any>((resolve) => bg.chrome.runtime.onMessage.fire({ type: 'status' }, { id: 'ext', url: 'chrome-extension://ext/popup.html' }, resolve));
 
 test('stored settings fall back to defaults field by field', () => {
   assert.deepEqual(readSettings({ mode: 'sometimes', recordConsole: 'no', bufferMs: -1 }), {
-    enabled: true, recordBodies: false, recordConsole: true, recordNetwork: true, bufferMs: 300_000, mode: 'always',
+    recordBodies: false, recordConsole: true, recordNetwork: true, bufferMs: 300_000, mode: 'app',
   });
-  // Settings from before this version have no mode and keep recording always.
-  assert.equal(readSettings({ enabled: true, recordBodies: true, bufferMs: 60_000 }).mode, 'always');
-  assert.deepEqual(recordingState(readSettings(session), false), { console: false, network: false, bodies: false });
-  assert.deepEqual(recordingState(readSettings({ ...session, recordBodies: true, recordNetwork: false }), true), { console: true, network: false, bodies: false });
+  // Settings from 0.1 have only an enabled switch.
+  assert.equal(readSettings({ enabled: true, recordBodies: true, bufferMs: 60_000 }).mode, 'app');
+  assert.equal(readSettings({ enabled: false }).mode, 'off');
+  assert.deepEqual(recordingState(readSettings(session), running), { console: false, network: false, bodies: false });
+  assert.deepEqual(recordingState(readSettings({ ...session, recordBodies: true, recordNetwork: false }), { appRunning: true, sessionActive: true }), { console: true, network: false, bodies: false });
+});
+
+test('nothing is recorded while the app is not running, in any mode', () => {
+  const stopped = { appRunning: false, sessionActive: true };
+  for (const mode of ['app', 'session', 'off']) assert.deepEqual(recordingState(readSettings({ mode }), stopped), { console: false, network: false, bodies: false }, mode);
+  assert.deepEqual(recordingState(readSettings({ mode: 'app' }), running), { console: true, network: true, bodies: false });
+  assert.deepEqual(recordingState(readSettings({ mode: 'off' }), { appRunning: true, sessionActive: true }), { console: false, network: false, bodies: false });
+});
+
+test('app mode records only between an online hello and the app going away', async () => {
+  const bg = await loadBackground({ settings: app, hostHello: false, recorderStatus: () => ({ connected: false }) });
+  await tick();
+  assert.equal(bg.chrome.scripting.registered.length, 0, 'no recorder before the app says hello');
+  assert.equal((await status(bg)).recording, false);
+  bg.port.onMessage.fire({ type: 'hello', protocol: 1, app: { running: false } });
+  await tick();
+  assert.equal(bg.chrome.scripting.registered.length, 0, 'an offline hello does not start recording');
+
+  // An app without session support (4.7) still enables app mode.
+  bg.port.onMessage.fire({ type: 'hello', protocol: 1, app: { version: '4.7.0', running: true } });
+  await tick();
+  assert.deepEqual(bg.local.data.host, { appRunning: true, sessionActive: false });
+  assert.equal(bg.chrome.scripting.registered.length, 1);
+  bg.chrome.webRequest.onBeforeRequest.fire(request('during'));
+  await tick(FLUSH_MS);
+  assert.equal((bg.session.data['net:1'] as any[]).length, 1);
+
+  bg.port.onMessage.fire({ type: 'hello', protocol: 1, app: { running: false } });
+  await tick();
+  assert.equal(bg.chrome.scripting.registered.length, 0);
+  assert.deepEqual(bg.session.data, {}, 'buffers are dropped when the app stops');
+  const refused = await bg.request({ type: 'capture.request', id: 'z' });
+  assert.equal(refused.code, 'disabled');
+});
+
+test('a lost host connection stops app mode', async () => {
+  const bg = await loadBackground({ settings: app });
+  await tick();
+  assert.equal(bg.chrome.scripting.registered.length, 1);
+  bg.port.onDisconnect.fire();
+  await tick();
+  assert.equal(bg.chrome.scripting.registered.length, 0);
+  assert.equal((await status(bg)).appRunning, false);
 });
 
 test('session mode records nothing until the host opens a session', async () => {
@@ -31,7 +77,7 @@ test('session mode records nothing until the host opens a session', async () => 
 
   bg.port.onMessage.fire({ type: 'session.start', session: 'draft' });
   await tick();
-  assert.equal(bg.local.data.sessionActive, true);
+  assert.equal((bg.local.data.host as any).sessionActive, true);
   assert.equal(bg.chrome.scripting.registered.length, 1);
   assert.equal(bg.chrome.scripting.injected.length, 1, 'open tabs get the recorder at session start');
   bg.chrome.webRequest.onBeforeRequest.fire(request('during'));
@@ -41,7 +87,7 @@ test('session mode records nothing until the host opens a session', async () => 
 
   bg.port.onMessage.fire({ type: 'session.end', session: 'draft' });
   await tick(FLUSH_MS);
-  assert.equal(bg.local.data.sessionActive, false);
+  assert.equal((bg.local.data.host as any).sessionActive, false);
   assert.equal(bg.chrome.scripting.registered.length, 0);
   assert.deepEqual(bg.session.data, {}, 'recorded requests are dropped when the session ends');
 });
@@ -53,16 +99,16 @@ test('a session stays open until every reported session ends', async () => {
   bg.port.onMessage.fire({ type: 'session.start', session: 'b' });
   bg.port.onMessage.fire({ type: 'session.end', session: 'a' });
   await tick();
-  assert.equal(bg.local.data.sessionActive, true);
+  assert.equal((bg.local.data.host as any).sessionActive, true);
   bg.port.onMessage.fire({ type: 'session.end', session: 'b' });
   await tick();
-  assert.equal(bg.local.data.sessionActive, false);
+  assert.equal((bg.local.data.host as any).sessionActive, false);
 });
 
 test('an offline hello or a lost host ends every session', async () => {
   const bg = await loadBackground({ settings: session });
   await tick();
-  bg.port.onMessage.fire({ type: 'hello', protocol: 1, app: { version: '4.8.0', running: true }, features: ['session'] });
+  bg.port.onMessage.fire(RUNNING_APP);
   bg.port.onMessage.fire({ type: 'session.start', session: 'draft' });
   await tick();
   assert.equal((await status(bg)).hostSessions, true);
@@ -71,16 +117,17 @@ test('an offline hello or a lost host ends every session', async () => {
   // The bridge reports the app as gone.
   bg.port.onMessage.fire({ type: 'hello', protocol: 1, app: { running: false } });
   await tick();
-  assert.equal(bg.local.data.sessionActive, false);
+  assert.equal((bg.local.data.host as any).sessionActive, false);
   assert.equal((await status(bg)).hostSessions, false);
   assert.equal((await status(bg)).appRunning, false, 'a stopped app is not reported as too old');
 
+  bg.port.onMessage.fire(RUNNING_APP);
   bg.port.onMessage.fire({ type: 'session.start', session: 'draft' });
   await tick();
-  assert.equal(bg.local.data.sessionActive, true);
+  assert.equal((bg.local.data.host as any).sessionActive, true);
   bg.port.onDisconnect.fire();
   await tick();
-  assert.equal(bg.local.data.sessionActive, false);
+  assert.equal((bg.local.data.host as any).sessionActive, false);
 });
 
 test('session messages with a bad ID are ignored', async () => {
@@ -88,7 +135,7 @@ test('session messages with a bad ID are ignored', async () => {
   await tick();
   for (const bad of [undefined, 1, '', 'x'.repeat(201)]) bg.port.onMessage.fire({ type: 'session.start', session: bad });
   await tick();
-  assert.equal(bg.local.data.sessionActive, false);
+  assert.equal((bg.local.data.host as any).sessionActive, false);
 });
 
 test('at most MAX_SESSIONS IDs are kept open', async () => {
@@ -98,7 +145,7 @@ test('at most MAX_SESSIONS IDs are kept open', async () => {
   // The 33rd ID was refused, so ending the first 32 closes everything.
   for (let index = 0; index < 32; index++) bg.port.onMessage.fire({ type: 'session.end', session: `s${index}` });
   await tick();
-  assert.equal(bg.local.data.sessionActive, false);
+  assert.equal((bg.local.data.host as any).sessionActive, false);
 });
 
 test('a quick end and restart of a session leaves the page recorder registered', async () => {
@@ -111,8 +158,8 @@ test('a quick end and restart of a session leaves the page recorder registered',
   assert.equal(bg.chrome.scripting.registered.length, 1);
 });
 
-test('always mode ignores sessions', async () => {
-  const bg = await loadBackground({ settings: { ...session, mode: 'always' } });
+test('app mode ignores sessions', async () => {
+  const bg = await loadBackground({ settings: app });
   await tick();
   assert.equal(bg.chrome.scripting.registered.length, 1);
   bg.port.onMessage.fire({ type: 'session.end', session: 'draft' });
@@ -124,7 +171,7 @@ test('always mode ignores sessions', async () => {
 });
 
 test('network switched off: no webRequest records and no HAR, even when the host asks', async () => {
-  const bg = await loadBackground({ settings: { ...session, mode: 'always', recordNetwork: false, recordBodies: true } });
+  const bg = await loadBackground({ settings: { ...app, recordNetwork: false, recordBodies: true } });
   await tick();
   bg.chrome.webRequest.onBeforeRequest.fire(request('x'));
   await tick(FLUSH_MS);
@@ -136,7 +183,7 @@ test('network switched off: no webRequest records and no HAR, even when the host
 });
 
 test('console switched off: the content script keeps page requests but drops console entries', async () => {
-  const content = await loadContent({ ...session, mode: 'always', recordConsole: false });
+  const content = await loadContent({ ...app, recordConsole: false });
   await tick();
   assert.deepEqual(content.config.at(-1), { type: 'config', enabled: true, console: false, network: true, recordBodies: false });
   content.emit({ kind: 'console', time: Date.now(), level: 'error', args: ['secret'], url: 'https://app.example.com/' });
@@ -145,7 +192,7 @@ test('console switched off: the content script keeps page requests but drops con
   assert.deepEqual(entries.map((entry: any) => entry.kind), ['request']);
 
   // Switching network off drops what was already buffered.
-  await content.local.set({ settings: { ...session, mode: 'always', recordConsole: true, recordNetwork: false } });
+  await content.local.set({ settings: { ...app, recordConsole: true, recordNetwork: false } });
   const after = await content.collect();
   assert.deepEqual(after.entries, []);
 });
@@ -156,7 +203,7 @@ test('content script follows the session state from local storage', async () => 
   assert.equal(content.config.at(-1).enabled, false);
   content.emit({ kind: 'console', time: Date.now(), level: 'log', args: ['before'], url: 'https://app.example.com/' });
   await tick();
-  await content.local.set({ sessionActive: true });
+  await content.local.set({ host: { appRunning: true, sessionActive: true } });
   await tick();
   assert.equal(content.config.at(-1).enabled, true);
   content.emit({ kind: 'console', time: Date.now(), level: 'log', args: ['during'], url: 'https://app.example.com/' });

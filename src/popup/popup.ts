@@ -1,4 +1,4 @@
-import { readSettings } from '../lib/defaults.ts';
+import { DOWNLOAD_URL, readSettings } from '../lib/defaults.ts';
 import type { CaptureBundle, RecorderSettings } from '../lib/types.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -10,7 +10,6 @@ for (const element of document.querySelectorAll<HTMLElement>('[data-i18n]')) {
 async function load(): Promise<void> {
   const { settings: stored } = await chrome.storage.local.get('settings');
   const settings = readSettings(stored);
-  $<HTMLInputElement>('enabled').checked = settings.enabled;
   $<HTMLSelectElement>('mode').value = settings.mode;
   $<HTMLInputElement>('recordConsole').checked = settings.recordConsole;
   $<HTMLInputElement>('recordNetwork').checked = settings.recordNetwork;
@@ -25,8 +24,7 @@ async function load(): Promise<void> {
 
 async function save(): Promise<void> {
   const settings: RecorderSettings = {
-    enabled: $<HTMLInputElement>('enabled').checked,
-    mode: $<HTMLSelectElement>('mode').value === 'session' ? 'session' : 'always',
+    mode: readSettings({ mode: $<HTMLSelectElement>('mode').value }).mode,
     recordConsole: $<HTMLInputElement>('recordConsole').checked,
     recordNetwork: $<HTMLInputElement>('recordNetwork').checked,
     recordBodies: $<HTMLInputElement>('recordBodies').checked,
@@ -38,7 +36,7 @@ async function save(): Promise<void> {
 }
 
 function syncControls(): void {
-  $<HTMLFieldSetElement>('options').disabled = !$<HTMLInputElement>('enabled').checked;
+  $<HTMLFieldSetElement>('options').disabled = $<HTMLSelectElement>('mode').value === 'off';
   // Bodies are part of network recording.
   $<HTMLInputElement>('recordBodies').disabled = !$<HTMLInputElement>('recordNetwork').checked;
   $('modeHint').hidden = $<HTMLSelectElement>('mode').value !== 'session';
@@ -46,13 +44,21 @@ function syncControls(): void {
 
 async function refreshStatus(): Promise<void> {
   const status = await chrome.runtime.sendMessage({ type: 'status' });
-  $('dot').classList.toggle('on', Boolean(status?.connected));
-  $('status').textContent = chrome.i18n.getMessage(status?.connected ? 'appConnected' : 'appDisconnected');
+  const running = Boolean(status?.appRunning);
+  $('dot').classList.toggle('on', running);
+  $('status').textContent = chrome.i18n.getMessage(running ? 'appConnected' : 'appDisconnected');
   $('status').title = status?.lastError ?? '';
-  // Session state matters only in session mode with recording on.
-  const sessionMode = $<HTMLInputElement>('enabled').checked && $<HTMLSelectElement>('mode').value === 'session';
+  // Chrome reports a missing or foreign host manifest: the app is not installed or browser context is off in it.
+  const missing = !status?.connected && /not found|forbidden/i.test(status?.lastError ?? '');
+  $('appHint').hidden = running;
+  $('appHint').textContent = chrome.i18n.getMessage(missing ? 'appMissing' : 'appNotRunning');
+  $('download').hidden = !missing;
+  // Nothing is recorded, so there is nothing to download.
+  $<HTMLButtonElement>('export').disabled = !status?.recording;
+  // Session state matters only in session mode with a running app.
+  const sessionMode = running && $<HTMLSelectElement>('mode').value === 'session';
   // A stopped app reports no features either; only a running app without session support gets the warning.
-  const unsupported = sessionMode && Boolean(status?.appRunning) && !status?.hostSessions;
+  const unsupported = sessionMode && !status?.hostSessions;
   $('sessionUnsupported').hidden = !unsupported;
   $('sessionState').hidden = !sessionMode || unsupported;
   $('sessionState').textContent = chrome.i18n.getMessage(status?.sessionActive ? 'sessionRunning' : 'sessionWaiting');
@@ -80,7 +86,7 @@ function download(name: string, data: unknown): void {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-for (const id of ['enabled', 'mode', 'recordConsole', 'recordNetwork', 'recordBodies', 'bufferMs']) $(id).addEventListener('change', () => void save());
+for (const id of ['mode', 'recordConsole', 'recordNetwork', 'recordBodies', 'bufferMs']) $(id).addEventListener('change', () => void save());
 $('disclosureOk').addEventListener('click', async () => {
   await chrome.storage.local.set({ disclosureSeen: true });
   $('disclosure').hidden = true;
@@ -91,4 +97,5 @@ $('reconnect').addEventListener('click', async () => {
   setTimeout(() => void refreshStatus(), 1_000);
 });
 
+$<HTMLAnchorElement>('downloadLink').href = DOWNLOAD_URL;
 void load();

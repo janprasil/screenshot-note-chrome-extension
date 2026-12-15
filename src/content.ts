@@ -1,10 +1,10 @@
 // Isolated-world content script: buffers page events and answers collect requests.
-import { DEFAULT_SETTINGS, OFF, isRecording, readSettings, recordingState } from './lib/defaults.ts';
+import { DEFAULT_SETTINGS, NO_HOST, OFF, isRecording, readSettings, recordingState } from './lib/defaults.ts';
 import { collectElements, pageGeometry } from './lib/elements.ts';
 import { CHANNEL_ACK, CHANNEL_HELLO, CHANNEL_READY, isChannelMessage, isNetworkEntry, type ChannelConfig } from './lib/page-channel.ts';
 import { MAX_BUFFER_CHARS, entrySize, sanitizePageEntry } from './lib/page-entry.ts';
 import { RingBuffer } from './lib/ring-buffer.ts';
-import type { PageEntry, PageInfo, RecordingState } from './lib/types.ts';
+import type { HostState, PageEntry, PageInfo, RecordingState } from './lib/types.ts';
 
 export interface CollectRequest {
   type: 'collect';
@@ -94,11 +94,17 @@ function recorded(entry: PageEntry): boolean {
   return isNetworkEntry(entry) ? state.network : state.console;
 }
 
-let stored: { settings?: unknown; sessionActive?: unknown } = {};
+let stored: { settings?: unknown; host?: unknown } = {};
+
+function readHost(value: unknown): HostState {
+  if (!value || typeof value !== 'object') return NO_HOST;
+  const raw = value as Record<string, unknown>;
+  return { appRunning: raw.appRunning === true, sessionActive: raw.sessionActive === true };
+}
 
 function applyState(): void {
   const settings = readSettings(stored.settings);
-  state = recordingState(settings, stored.sessionActive === true);
+  state = recordingState(settings, readHost(stored.host));
   buffer.setMaxAge(settings.bufferMs);
   // A source that is no longer recorded is dropped, not only left out of the bundle.
   buffer.replace(buffer.toArray().filter(recorded).map((entry) => (state.bodies ? entry : withoutBodies(entry))));
@@ -112,15 +118,15 @@ function withoutBodies(entry: PageEntry): PageEntry {
   return rest;
 }
 
-Promise.all([chrome.storage.local.get('settings'), chrome.storage.local.get('sessionActive')]).then(([settings, session]) => {
+Promise.all([chrome.storage.local.get('settings'), chrome.storage.local.get('host')]).then(([settings, host]) => {
   // A change that arrived before the first read is newer and wins.
-  stored = { ...settings, ...session, ...stored };
+  stored = { ...settings, ...host, ...stored };
   applyState();
 });
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== 'local' || (!changes.settings && !changes.sessionActive)) return;
+  if (area !== 'local' || (!changes.settings && !changes.host)) return;
   if (changes.settings) stored.settings = changes.settings.newValue;
-  if (changes.sessionActive) stored.sessionActive = changes.sessionActive.newValue;
+  if (changes.host) stored.host = changes.host.newValue;
   applyState();
 });
 

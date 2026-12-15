@@ -46,12 +46,18 @@ test('a page cannot take over the channel once it is connected', async () => {
 });
 
 test('page recorder is registered only while recording is enabled', async () => {
-  const bg = await loadBackground({ settings: { enabled: true, recordBodies: false, bufferMs: 300_000 }, recorderStatus: () => ({ connected: false }) });
+  const bg = await loadBackground({ settings: { enabled: true, recordBodies: false, bufferMs: 300_000 }, recorderStatus: () => ({ connected: false }), hostHello: false });
   await tick();
   const scripting = bg.chrome.scripting;
+  assert.equal(scripting.registered.length, 0, 'nothing before the app says hello');
+  assert.equal(scripting.injected.length, 0, 'no injection on worker start');
+  // The app comes up: the recorder is registered and added to open tabs without one.
+  bg.port.onMessage.fire({ type: 'hello', protocol: 1, app: { running: true } });
+  await tick();
   assert.equal(scripting.registered.length, 1);
   assert.equal(scripting.registered[0].world, 'MAIN');
-  assert.equal(scripting.injected.length, 0, 'no injection on worker start');
+  assert.equal(scripting.injected.length, 1);
+  scripting.injected.length = 0;
 
   await bg.local.set({ settings: { enabled: false, recordBodies: false, bufferMs: 300_000 } });
   await tick();

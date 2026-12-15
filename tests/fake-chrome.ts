@@ -72,7 +72,11 @@ export interface FakeChromeOptions {
   collect?: (tabId: number) => unknown;
   // Content script reply to recorder-status, by tab ID.
   recorderStatus?: (tabId: number) => unknown;
+  // Hello the simulated host sends after loading: a running app with sessions by default, false for none.
+  hostHello?: Record<string, unknown> | false;
 }
+
+export const RUNNING_APP = { type: 'hello', protocol: 1, app: { version: '4.8.0', running: true }, features: ['session'] };
 
 export function installFakeChrome(options: FakeChromeOptions = {}) {
   const onChanged = new FakeEvent();
@@ -152,6 +156,9 @@ let instance = 0;
 export async function loadBackground(options: FakeChromeOptions = {}) {
   const fake = installFakeChrome(options);
   await import(`../src/background.ts?instance=${++instance}`);
+  const hello = options.hostHello === undefined ? RUNNING_APP : options.hostHello;
+  if (hello) fake.port.onMessage.fire(hello);
+  await new Promise((resolve) => setTimeout(resolve, 10));
   const request = async (message: Record<string, unknown>) => {
     const id = String(message.id);
     fake.port.onMessage.fire(message);
@@ -194,8 +201,10 @@ class FakeMessageChannel {
 }
 
 /** Loads content.ts with a minimal document and window. */
-export async function loadContent(settings: Record<string, unknown> = { enabled: true, recordBodies: false, bufferMs: 300_000 }, options: { mainFirst?: boolean } = {}) {
+export async function loadContent(settings: Record<string, unknown> = { enabled: true, recordBodies: false, bufferMs: 300_000 }, options: { mainFirst?: boolean; host?: Record<string, unknown> } = {}) {
   const fake = installFakeChrome({ settings });
+  // The background reports the app state through local storage; a running app by default.
+  fake.local.data.host = options.host ?? { appRunning: true, sessionActive: false };
   const document = new EventTarget() as EventTarget & { title: string };
   document.title = 'Page';
   const window = Object.assign(new EventTarget(), { screenX: 0, screenY: 0, outerWidth: 1200, outerHeight: 800, innerWidth: 1200, innerHeight: 700, devicePixelRatio: 2, scrollX: 0, scrollY: 0 }) as any;

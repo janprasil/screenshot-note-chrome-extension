@@ -142,11 +142,10 @@ export interface CaptureBundle {
   trimmed?: { bodies: boolean; network: number; console: number; elements: number; largeBodies?: number };
 }
 
-/** always: from installation; session: only while the Mac app reports an open session. */
-export type RecordingMode = 'always' | 'session';
+/** app: while the Mac app runs; session: only while the app reports an open session; off: never. */
+export type RecordingMode = 'app' | 'session' | 'off';
 
 export interface RecorderSettings {
-  enabled: boolean;
   recordBodies: boolean;
   bufferMs: number;
   mode: RecordingMode;
@@ -154,7 +153,13 @@ export interface RecorderSettings {
   recordNetwork: boolean;
 }
 
-/** What is recorded right now, derived from the settings and the session state. */
+/** What the Mac app reported through the native host. */
+export interface HostState {
+  appRunning: boolean;
+  sessionActive: boolean;
+}
+
+/** What is recorded right now, derived from the settings and the host state. */
 export interface RecordingState {
   console: boolean;
   network: boolean;

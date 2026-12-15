@@ -58,13 +58,13 @@ Host → extension:
 
 ### Sessions
 
-The user can choose "Only during a session" in the popup. The extension then records only while the app reports at least one open session.
+The extension records only while the app runs: from a `hello` without `app.running: false` until an offline `hello` or a lost connection (any `app` mode). The default mode "Continuously while Screenshot Note runs" needs nothing more, so it works with every app version. In mode "Only during a session" the extension records only while the app also reports at least one open session.
 
 - `session` is an opaque string ID, 1 to 200 characters. Start and end are idempotent; the extension keeps at most 32 open IDs.
 - The app sends `session.start` before the `capture.request` of the first screenshot of a session (also from Shortcuts actions and screen recordings), so the first screenshot gets what the extension has (usually nothing). It sends `session.end` when the session is saved, discarded or parked, and when the app quits.
 - Every `hello` from the host ends all sessions. The app re-sends `session.start` for its open sessions right after its own `hello`. The bridge's offline `hello` (`app.running: false`, the app quit or crashed) and a lost Native Messaging connection therefore stop recording too.
 - An app without `features: ["session"]` never sends session messages. In session mode the extension then records nothing and the popup asks the user to update the app; it never falls back to recording all the time.
-- In mode "Always" the messages have no effect.
+- In mode "Continuously" the session messages have no effect.
 - The protocol stays at version 1: the messages are additions that older apps and extensions ignore. The app (4.7 and older) accepts only extensions with `protocol` 1, so a version bump would cut them off.
 
 `target` (all optional):

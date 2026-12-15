@@ -23,7 +23,7 @@ npm run watch      # rebuild on change
 npm run package:store  # zip for the Chrome Web Store, without the dev `key`
 ```
 
-Load `dist/` via `chrome://extensions` → Developer mode → Load unpacked. The popup can download the context of the current tab without the Mac app.
+Load `dist/` via `chrome://extensions` → Developer mode → Load unpacked. The extension records only while a host reports a running app, so without the Mac app use the dev host below.
 
 ### End-to-end without the Mac app
 

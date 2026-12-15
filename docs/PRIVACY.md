@@ -4,8 +4,9 @@ This document describes what the extension records, where it keeps it and how it
 
 ## What is recorded and where it lives
 
-- Recording is on by default from installation, in all tabs except incognito. The popup shows a notice about this until the user confirms it. One switch in the popup turns recording off in all tabs; access can be limited per site in Chrome (Site access).
-- Mode "Only during a session" (optional, not the default): recording starts when the Mac app reports an open session (first screenshot of a new session) and stops when the app reports it saved or discarded, when the app quits or the connection to it is lost. Everything recorded is deleted when the last session ends. Console and requests from before the first screenshot are therefore missing. A Mac app that does not report sessions means no recording in this mode, never recording all the time.
+- Nothing is recorded while the Screenshot Note Mac app is not running: before its first `hello`, after the bridge reports it stopped (offline `hello`) and after the Native Messaging connection is lost. When it stops, the buffers are deleted. Without the app installed the extension records nothing at all.
+- The popup offers three modes under "Record". Default "Continuously while Screenshot Note runs": all tabs except incognito, while the app runs. The popup shows a notice about this until the user confirms it. "Off" stops recording in all tabs; access can be limited per site in Chrome (Site access).
+- Mode "Only during a session": recording starts when the Mac app reports an open session (first screenshot of a new session) and stops when the app reports it saved or discarded, when the app quits or the connection to it is lost. Everything recorded is deleted when the last session ends. Console and requests from before the first screenshot are therefore missing. A Mac app that does not report sessions means no recording in this mode, never recording all the time.
 - Separate switches for console (console messages and errors) and network (webRequest records and the page's fetch/XHR records). A source that is switched off is not recorded at all, and switching it off deletes what was already recorded. The host cannot ask for a source that is switched off. In a page that loads before the settings reach it, the page recorder briefly hooks both sources; the content script drops entries of a switched-off source.
 - Console messages, errors and fetch/XHR records live in the memory of the tab's content script. They are discarded on navigation.
 - webRequest records (URLs, headers including cookies, status codes, timing) live in the service worker and in `chrome.storage.session`. Session storage is in memory: it survives a worker restart but not a browser restart. Nothing is written to disk.
@@ -15,7 +16,7 @@ This document describes what the extension records, where it keeps it and how it
 - webRequest sees requests from all frames of the tab, including cross-origin iframes (for example payment widgets).
 - A capture exports only webRequest records of the current page: requests that started before its document request and redirects (earlier pages in the same tab) are left out; after a restore from the back/forward cache, requests before the restore. Without an answer from the page (no content script) the whole window is exported.
 - Switching bodies off deletes all stored bodies immediately.
-- Switching recording off, or the end of the last session in session mode, deletes all buffers immediately.
+- Switching recording off, the app stopping, or the end of the last session in session mode deletes all buffers immediately. After a service worker restart, restored buffers are kept until the app reports its state.
 - Entries older than the configured window are pruned on the next entry in the tab and, from session storage, when the service worker wakes up. An idle tab keeps them in memory until the worker is suspended.
 - The extension cannot run in incognito windows (`"incognito": "not_allowed"`), and incognito tabs are never exported.
 

@@ -8,11 +8,11 @@ case "$EXTENSION_ID" in
 esac
 [ "${#EXTENSION_ID}" -eq 32 ] || { echo "Invalid extension ID length: $EXTENSION_ID" >&2; exit 1; }
 # Same host names as the Mac app environments; the extension build must match (npm run build / build:staging / build:local).
-case "${SCREENSHOT_NOTE_ENV:-production}" in
+case "${SN_EXTENSION_ENV:-production}" in
   production) HOST_NAME="cz.janprasil.screenshotnote.bridge" ;;
-  staging|test) HOST_NAME="cz.janprasil.screenshotnote.staging.bridge" ;;
+  staging) HOST_NAME="cz.janprasil.screenshotnote.staging.bridge" ;;
   local) HOST_NAME="cz.janprasil.screenshotnote.local.bridge" ;;
-  *) echo "SCREENSHOT_NOTE_ENV must be production, staging or local" >&2; exit 1 ;;
+  *) echo "SN_EXTENSION_ENV must be production, staging or local" >&2; exit 1 ;;
 esac
 DIR="$(cd "$(dirname "$0")" && pwd)"
 NODE="$(command -v node)"

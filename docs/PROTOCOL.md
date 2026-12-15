@@ -21,7 +21,7 @@ Screenshot Note.app ── attaches the context to the screenshot
 
 ## Host registration
 
-- Name: `cz.janprasil.screenshotnote.bridge` for the production app. The staging and local builds of the app register `cz.janprasil.screenshotnote.staging.bridge` and `cz.janprasil.screenshotnote.local.bridge`, with their own socket, so they can run next to production. The extension connects to one host chosen at build time: `npm run build` (production, also the Store package), `npm run build:staging`, `npm run build:local`.
+- Name: `cz.janprasil.screenshotnote.bridge` for the production app. The staging and local builds of the app register `cz.janprasil.screenshotnote.staging.bridge` and `cz.janprasil.screenshotnote.local.bridge`, with their own socket, so they can run next to production. The extension connects to one host chosen at build time: `npm run build` (production, also the Store package), `npm run build:staging`, `npm run build:local` (`SN_EXTENSION_ENV`; `watch:staging` and `watch:local` likewise).
 - The app installs the manifest `<name>.json` (when the feature is switched on) into:
   - Chrome: `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/`
   - Chrome Beta/Canary: `…/Google/Chrome Beta|Chrome Canary/NativeMessagingHosts/`

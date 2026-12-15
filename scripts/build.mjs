@@ -14,8 +14,9 @@ const HOSTS = {
   staging: 'cz.janprasil.screenshotnote.staging.bridge',
   local: 'cz.janprasil.screenshotnote.local.bridge',
 };
-const environment = { test: 'staging' }[process.env.SCREENSHOT_NOTE_ENV] ?? process.env.SCREENSHOT_NOTE_ENV ?? 'production';
-if (!(environment in HOSTS)) throw new Error(`SCREENSHOT_NOTE_ENV must be production, staging or local, not ${environment}`);
+// Own variable, so SCREENSHOT_NOTE_ENV exported for the Mac build does not change a plain npm run build.
+const environment = process.env.SN_EXTENSION_ENV ?? 'production';
+if (!(environment in HOSTS)) throw new Error(`SN_EXTENSION_ENV must be production, staging or local, not ${environment}`);
 console.log(`Native host: ${HOSTS[environment]} (${environment})`);
 
 const common = { bundle: true, target: 'chrome116', sourcemap: watch ? 'inline' : false, logLevel: 'info', define: { __SN_NATIVE_HOST__: JSON.stringify(HOSTS[environment]) } };

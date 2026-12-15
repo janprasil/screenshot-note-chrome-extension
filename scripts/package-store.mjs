@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 
 // The Store build must talk to the production app only.
 if (/screenshotnote\.(staging|local)\.bridge/.test(await readFile('dist/background.js', 'utf8'))) {
-  throw new Error('dist/ was built for staging or local; run npm run package:store without SCREENSHOT_NOTE_ENV');
+  throw new Error('dist/ was built for staging or local; run npm run package:store');
 }
 const manifest = JSON.parse(await readFile('dist/manifest.json', 'utf8'));
 delete manifest.key;

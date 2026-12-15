@@ -7,7 +7,13 @@ case "$EXTENSION_ID" in
   *[!a-p]*) echo "Invalid extension ID: $EXTENSION_ID" >&2; exit 1 ;;
 esac
 [ "${#EXTENSION_ID}" -eq 32 ] || { echo "Invalid extension ID length: $EXTENSION_ID" >&2; exit 1; }
-HOST_NAME="cz.janprasil.screenshotnote.bridge"
+# Same host names as the Mac app environments; the extension build must match (npm run build / build:staging / build:local).
+case "${SN_EXTENSION_ENV:-production}" in
+  production) HOST_NAME="cz.janprasil.screenshotnote.bridge" ;;
+  staging) HOST_NAME="cz.janprasil.screenshotnote.staging.bridge" ;;
+  local) HOST_NAME="cz.janprasil.screenshotnote.local.bridge" ;;
+  *) echo "SN_EXTENSION_ENV must be production, staging or local" >&2; exit 1 ;;
+esac
 DIR="$(cd "$(dirname "$0")" && pwd)"
 NODE="$(command -v node)"
 TARGET="$HOME/Library/Application Support/Google/Chrome/NativeMessagingHosts"

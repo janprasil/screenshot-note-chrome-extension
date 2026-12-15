@@ -23,7 +23,7 @@ npm run watch      # rebuild on change
 npm run package:store  # zip for the Chrome Web Store, without the dev `key`
 ```
 
-Load `dist/` via `chrome://extensions` → Developer mode → Load unpacked. The extension records only while a host reports a running app, so without the Mac app use the dev host below.
+Load `dist/` via `chrome://extensions` → Developer mode → Load unpacked. `npm run build` talks to the production Mac app; to work with the staging or local build of the app use `npm run build:staging` or `npm run build:local` (each app environment registers its own native host). `npm run package:store` always builds for production. The extension records only while a host reports a running app, so without the Mac app use the dev host below.
 
 ### End-to-end without the Mac app
 

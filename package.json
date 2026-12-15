@@ -6,11 +6,15 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:staging": "SN_EXTENSION_ENV=staging node scripts/build.mjs",
+    "build:local": "SN_EXTENSION_ENV=local node scripts/build.mjs",
     "watch": "node scripts/build.mjs --watch",
+    "watch:staging": "SN_EXTENSION_ENV=staging node scripts/build.mjs --watch",
+    "watch:local": "SN_EXTENSION_ENV=local node scripts/build.mjs --watch",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"tests/*.test.ts\"",
     "check": "npm run typecheck && npm test && npm run build",
-    "package:store": "npm run build && node scripts/package-store.mjs"
+    "package:store": "SN_EXTENSION_ENV=production npm run build && node scripts/package-store.mjs"
   },
   "engines": {
     "node": ">=23.6"

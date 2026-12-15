@@ -1,9 +1,10 @@
 // Service worker: records webRequest traffic per tab and serves capture requests from the Mac app.
 import { MAX_BUNDLE_BYTES, buildFittingBundle } from './lib/capture.ts';
-import { DEFAULT_SETTINGS, NATIVE_HOST, PROTOCOL_VERSION, normalizePolicy } from './lib/defaults.ts';
+import { DEFAULT_SETTINGS, MAX_SESSION_ID_CHARS, MAX_SESSIONS, NATIVE_HOST, OFF, PROTOCOL_VERSION, isRecording, normalizePolicy, readSettings, recordingState } from './lib/defaults.ts';
+import type { HostState } from './lib/types.ts';
 import { BODY_TRUNCATED } from './lib/redact.ts';
 import { RingBuffer } from './lib/ring-buffer.ts';
-import type { CaptureBundle, CapturePolicy, Header, NetworkEntry, RecorderSettings, Rect } from './lib/types.ts';
+import type { CaptureBundle, CapturePolicy, Header, NetworkEntry, RecorderSettings, RecordingState, Rect } from './lib/types.ts';
 import type { CollectRequest, CollectResponse } from './content.ts';
 import { networkStart } from './lib/network-start.ts';
 
@@ -16,7 +17,16 @@ const MAX_TAB_CHARS = 4 * 1024 * 1024;
 const extensionVersion = chrome.runtime.getManifest().version;
 
 // Nothing is recorded until settings load; the user may have switched recording off.
-let settings: RecorderSettings = { ...DEFAULT_SETTINGS, enabled: false };
+let settings: RecorderSettings = { ...DEFAULT_SETTINGS, mode: 'off' };
+// Sessions the Mac app reported open; they matter only in session mode.
+const sessions = new Set<string>();
+// The app is running (online hello from the bridge); without it nothing is recorded.
+let appRunning = false;
+// The app announced session messages in its hello.
+let hostSessions = false;
+// This worker has had a hello or a disconnect.
+let hostKnown = false;
+let state: RecordingState = OFF;
 const tabs = new Map<number, { buffer: RingBuffer<Stored>; byId: Map<string, Stored> }>();
 const dirty = new Set<number>();
 let flushTimer: ReturnType<typeof setTimeout> | undefined;
@@ -25,55 +35,120 @@ let flushTimer: ReturnType<typeof setTimeout> | undefined;
 
 const ready = (async () => {
   const { settings: stored } = await chrome.storage.local.get('settings');
-  settings = { ...DEFAULT_SETTINGS, ...(stored ?? {}) };
+  settings = readSettings(stored);
+  // A new worker has not heard from the app yet. After a worker restart the stored host state and the page recorder
+  // stay as the previous worker left them, so open tabs keep their buffers; the first hello or disconnect replaces
+  // them (hostKnown). Session storage is empty after a browser restart: then the app is not known to run.
+  const { worker } = await chrome.storage.session.get('worker');
+  if (!worker) await chrome.storage.local.set({ host: hostState() });
+  await chrome.storage.session.set({ worker: true });
+  state = recordingState(settings, hostState());
   registerBodyListener();
-  void syncPageRecorder(false);
   const saved = await chrome.storage.session.get(null);
   for (const [key, value] of Object.entries(saved)) {
     if (!key.startsWith('net:')) continue;
     const tabId = Number(key.slice(4));
-    const state = tabState(tabId);
-    state.buffer.replace(value as Stored[]);
+    const tab = tabState(tabId);
+    tab.buffer.replace(value as Stored[]);
     // After the worker wakes up, expired entries are pruned from session storage too.
-    state.buffer.prune();
-    for (const entry of state.buffer.toArray()) state.byId.set(entry.requestId, entry);
+    tab.buffer.prune();
+    for (const entry of tab.buffer.toArray()) tab.byId.set(entry.requestId, entry);
     markDirty(tabId);
   }
-  if (!settings.recordBodies) clearBodies();
+  // Restored buffers wait for the app's hello; only the settings can drop them now.
+  const allowed = settingsAllow();
+  if (!allowed.bodies) clearBodies();
+  if (!allowed.network) dropNetwork();
 })();
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local' || !changes.settings) return;
-  const wasEnabled = settings.enabled;
-  settings = { ...DEFAULT_SETTINGS, ...(changes.settings.newValue ?? {}) };
-  void syncPageRecorder(!wasEnabled && settings.enabled);
-  for (const state of tabs.values()) state.buffer.setMaxAge(settings.bufferMs);
-  registerBodyListener();
-  if (!settings.recordBodies) clearBodies();
-  if (!settings.enabled) {
-    tabs.clear();
-    void chrome.storage.session.clear();
-  }
+  settings = readSettings(changes.settings.newValue);
+  for (const tab of tabs.values()) tab.buffer.setMaxAge(settings.bufferMs);
+  applyState();
 });
+
+function hostState(): HostState {
+  return { appRunning, sessionActive: sessions.size > 0 };
+}
+
+/** Recomputes what is recorded after a settings or host change; a source switched off is dropped right away. */
+function applyState(): void {
+  const before = state;
+  state = recordingState(settings, hostState());
+  // Before the app answers, the recorder stays as the previous worker left it.
+  if (hostKnown) void syncPageRecorder(!isRecording(before) && isRecording(state));
+  registerBodyListener();
+  // Dropped when recording of a source ends or the settings exclude it; an unknown host alone keeps restored buffers.
+  const allowed = settingsAllow();
+  if (!state.bodies && (before.bodies || !allowed.bodies)) clearBodies();
+  if (!state.network && (before.network || !allowed.network)) dropNetwork();
+}
+
+/** What the settings alone allow, with a running app and an open session. */
+function settingsAllow(): RecordingState {
+  return recordingState(settings, { appRunning: true, sessionActive: true });
+}
+
+function dropNetwork(): void {
+  pendingBodies.clear();
+  tabs.clear();
+  // Only the buffers; the worker marker must survive (see ready).
+  void chrome.storage.session.get(null).then((saved) => chrome.storage.session.remove(Object.keys(saved).filter((key) => key.startsWith('net:'))));
+}
+
+/** Session start and end from the Mac app. */
+function setSession(id: string, open: boolean): void {
+  const was = sessions.size > 0;
+  if (open && !sessions.has(id) && sessions.size < MAX_SESSIONS) sessions.add(id);
+  if (!open) sessions.delete(id);
+  if (was !== sessions.size > 0) hostChanged();
+}
+
+/** A new hello or a lost connection: all sessions end, the app state is set anew. */
+function resetHost(running: boolean, sessionsSupported: boolean): void {
+  hostSessions = sessionsSupported;
+  // The first answer of a new worker is always written: storage may still hold the previous worker's state.
+  const changed = !hostKnown || appRunning !== running || sessions.size > 0;
+  hostKnown = true;
+  appRunning = running;
+  sessions.clear();
+  if (changed) hostChanged();
+}
+
+// The content scripts follow `host` in local storage.
+function hostChanged(): void {
+  void chrome.storage.local.set({ host: hostState() });
+  applyState();
+}
 
 // ---------- page recorder (MAIN world) ----------
 
 const PAGE_RECORDER_ID = 'page-recorder';
 
-/** The MAIN script is in pages only while recording is on; switching on adds it to open tabs. */
-async function syncPageRecorder(injectOpenTabs: boolean): Promise<void> {
+// Calls run one after another; each reads the state when it starts, so a quick off → on cannot leave the recorder unregistered.
+let recorderSync: Promise<void> = Promise.resolve();
+
+/** The MAIN script is in pages only while console or network is recorded; switching on adds it to open tabs. */
+function syncPageRecorder(injectOpenTabs: boolean): Promise<void> {
+  recorderSync = recorderSync.then(() => applyPageRecorder(injectOpenTabs));
+  return recorderSync;
+}
+
+async function applyPageRecorder(injectOpenTabs: boolean): Promise<void> {
   try {
+    const wanted = isRecording(state);
     const registered = (await chrome.scripting.getRegisteredContentScripts({ ids: [PAGE_RECORDER_ID] })).length > 0;
-    if (settings.enabled && !registered) {
+    if (wanted && !registered) {
       await chrome.scripting.registerContentScripts([
         { id: PAGE_RECORDER_ID, js: ['inject.js'], matches: ['<all_urls>'], runAt: 'document_start', world: 'MAIN', persistAcrossSessions: true },
       ]);
     }
-    if (!settings.enabled && registered) await chrome.scripting.unregisterContentScripts({ ids: [PAGE_RECORDER_ID] });
+    if (!wanted && registered) await chrome.scripting.unregisterContentScripts({ ids: [PAGE_RECORDER_ID] });
   } catch {
     // Registration is retried on the next settings change or worker start.
   }
-  if (!settings.enabled || !injectOpenTabs) return;
+  if (!isRecording(state) || !injectOpenTabs) return;
   for (const tab of await chrome.tabs.query({})) {
     if (tab.id === undefined || !/^https?:/.test(tab.url ?? '')) continue;
     // Tabs without a content script or with a connected recorder are skipped.
@@ -141,7 +216,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 const filter: chrome.webRequest.RequestFilter = { urls: ['<all_urls>'] };
 
 function entryFor(details: { tabId: number; requestId: string }): Stored | undefined {
-  if (!settings.enabled || details.tabId < 0) return undefined;
+  if (!state.network || details.tabId < 0) return undefined;
   return tabs.get(details.tabId)?.byId.get(details.requestId);
 }
 
@@ -149,8 +224,8 @@ const pendingBodies = new Map<string, string>();
 
 chrome.webRequest.onBeforeRequest.addListener(
   (details) => {
-    if (!settings.enabled || details.tabId < 0) return;
-    const state = tabState(details.tabId);
+    if (!state.network || details.tabId < 0) return;
+    const tab = tabState(details.tabId);
     const entry: Stored = {
       requestId: details.requestId,
       tabId: details.tabId,
@@ -163,9 +238,9 @@ chrome.webRequest.onBeforeRequest.addListener(
     };
     const body = pendingBodies.get(details.requestId);
     pendingBodies.delete(details.requestId);
-    if (body !== undefined && settings.recordBodies) entry.requestBody = body;
-    state.buffer.push(entry);
-    state.byId.set(entry.requestId, entry);
+    if (body !== undefined && state.bodies) entry.requestBody = body;
+    tab.buffer.push(entry);
+    tab.byId.set(entry.requestId, entry);
     markDirty(details.tabId);
   },
   filter,
@@ -173,7 +248,7 @@ chrome.webRequest.onBeforeRequest.addListener(
 
 // Bodies come from a separate listener, registered only while body recording is on.
 function onRequestBody(details: chrome.webRequest.WebRequestBodyDetails): void {
-  if (!settings.enabled || !settings.recordBodies || details.tabId < 0) return;
+  if (!state.bodies || details.tabId < 0) return;
   const body = requestBodyText(details.requestBody);
   if (body === undefined) return;
   const entry = tabs.get(details.tabId)?.byId.get(details.requestId);
@@ -189,8 +264,8 @@ function onRequestBody(details: chrome.webRequest.WebRequestBodyDetails): void {
 
 function registerBodyListener(): void {
   const listening = chrome.webRequest.onBeforeRequest.hasListener(onRequestBody);
-  if (settings.recordBodies && !listening) chrome.webRequest.onBeforeRequest.addListener(onRequestBody, filter, ['requestBody']);
-  if (!settings.recordBodies && listening) chrome.webRequest.onBeforeRequest.removeListener(onRequestBody);
+  if (state.bodies && !listening) chrome.webRequest.onBeforeRequest.addListener(onRequestBody, filter, ['requestBody']);
+  if (!state.bodies && listening) chrome.webRequest.onBeforeRequest.removeListener(onRequestBody);
 }
 
 function clearBodies(): void {
@@ -374,8 +449,8 @@ function parseTarget(input: unknown): CaptureTarget | undefined {
 
 async function capture(policyInput: unknown, target?: unknown): Promise<CaptureBundle> {
   await ready;
-  if (!settings.enabled) throw new CaptureError('disabled', 'Recording is turned off in the extension.');
-  const policy = normalizePolicy(policyInput, settings);
+  if (!isRecording(state)) throw new CaptureError('disabled', 'Recording is turned off in the extension.');
+  const policy = normalizePolicy(policyInput, state);
   const tab = await findTab(target);
   if (tab?.id === undefined) throw new CaptureError('no-tab', 'No browser tab found.');
 
@@ -388,10 +463,10 @@ async function capture(policyInput: unknown, target?: unknown): Promise<CaptureB
   };
   const collected = (await chrome.tabs.sendMessage(tab.id, request, { frameId: 0 }).catch(() => undefined)) as CollectResponse | undefined;
 
-  const state = tabs.get(tab.id);
-  state?.buffer.prune();
+  const buffered = tabs.get(tab.id);
+  buffered?.buffer.prune();
   // Requests of previous pages in the tab are left out; the cut is this page's document request.
-  const recent = state?.buffer.since(since) ?? [];
+  const recent = buffered?.buffer.since(since) ?? [];
   const start = networkStart(recent, collected?.documentStart, collected?.restored === true);
   const network = recent.filter((entry) => entry.startTime >= start).map(({ time: _time, ...entry }) => entry);
   const input = {
@@ -439,9 +514,10 @@ class CaptureError extends Error {
 // ---------- native bridge ----------
 
 type HostMessage =
-  | { type: 'hello'; protocol: number; app?: { version: string; running: boolean } }
+  | { type: 'hello'; protocol: number; app?: { version?: string; running?: unknown }; features?: unknown }
   | { type: 'ping'; id: string }
-  | { type: 'capture.request'; id: string; policy?: Partial<CapturePolicy>; target?: CaptureTarget };
+  | { type: 'capture.request'; id: string; policy?: Partial<CapturePolicy>; target?: CaptureTarget }
+  | { type: 'session.start' | 'session.end'; session?: unknown };
 
 let port: chrome.runtime.Port | undefined;
 let connected = false;
@@ -463,9 +539,11 @@ function connect(): void {
     lastError = chrome.runtime.lastError?.message ?? 'disconnected';
     port = undefined;
     connected = false;
+    // Without the host nobody can end a session and the app state is unknown; recording stops.
+    void ready.then(() => resetHost(false, false));
     scheduleReconnect();
   });
-  port.postMessage({ type: 'hello', protocol: PROTOCOL_VERSION, extensionVersion, browser: navigator.userAgent });
+  port.postMessage({ type: 'hello', protocol: PROTOCOL_VERSION, extensionVersion, browser: navigator.userAgent, features: ['session'] });
 }
 
 function scheduleReconnect(): void {
@@ -481,8 +559,22 @@ async function handleHost(message: HostMessage): Promise<void> {
   connected = true;
   lastError = undefined;
   retryDelay = 5_000;
+  if (message.type === 'hello') {
+    // Every hello starts afresh: the app re-sends its open sessions after it, an offline hello leaves none.
+    await ready;
+    const { app, features } = message;
+    const running = app?.running !== false;
+    resetHost(running, running && Array.isArray(features) && features.includes('session'));
+    return;
+  }
+  if (message.type === 'session.start' || message.type === 'session.end') {
+    await ready;
+    const id = message.session;
+    if (typeof id === 'string' && id.length > 0 && id.length <= MAX_SESSION_ID_CHARS) setSession(id, message.type === 'session.start');
+    return;
+  }
   if (message.type === 'ping') {
-    port?.postMessage({ type: 'pong', id: message.id, protocol: PROTOCOL_VERSION, enabled: settings.enabled });
+    port?.postMessage({ type: 'pong', id: message.id, protocol: PROTOCOL_VERSION, enabled: settings.mode !== 'off', recording: isRecording(state) });
     return;
   }
   if (message.type === 'capture.request') {
@@ -511,8 +603,12 @@ chrome.runtime.onMessage.addListener((message: PopupMessage, sender, respond) =>
   // Only extension pages, never content scripts.
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL(''))) return false;
   if (message.type === 'status') {
-    respond({ connected, lastError, enabled: settings.enabled, host: NATIVE_HOST });
-    return false;
+    // The popup asks right after saving settings; read them from storage so the answer does not wait for onChanged.
+    void chrome.storage.local.get('settings').then(({ settings: stored }) => {
+      const recording = isRecording(recordingState(readSettings(stored), hostState()));
+      respond({ connected, lastError, host: NATIVE_HOST, appRunning, hostSessions, sessionActive: sessions.size > 0, recording });
+    });
+    return true;
   }
   if (message.type === 'reconnect') {
     if (retryTimer) clearTimeout(retryTimer);

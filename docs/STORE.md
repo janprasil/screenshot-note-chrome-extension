@@ -10,6 +10,12 @@ Steps 1–3 are done: the item ID is `ncpmdpnmhemklklkakeonmkhoclfngjk`.
 4. Privacy policy URL in the Dashboard: https://screenshotnote.com/legal/apps_privacy (article 3 covers the extension; the text is managed in Backoffice).
 5. Fill in Privacy practices as described below.
 
+## Listing description: requirements
+
+Put this near the top of the Store description, with the link:
+
+> Requires the Screenshot Note app for Mac (https://screenshotnote.com/download) with browser context switched on. Without the running app the extension records nothing; its window says what to do.
+
 ## Single purpose
 
 Attach the browser context (console messages, network requests and a map of visible page elements) of the current tab to screenshots taken with the Screenshot Note Mac app, so bugs can be reported with the technical details developers need.
@@ -18,9 +24,9 @@ Attach the browser context (console messages, network requests and a map of visi
 
 - **Host permissions `<all_urls>`**: The user can take a screenshot of any website. The extension must record console and network activity on whichever site the user is debugging, before the screenshot is taken.
 - **webRequest**: Records request metadata (URL, method, status, timing, headers) of each tab into a short in-memory buffer. Header values of cookies and authorization headers are redacted before export. Requests are only observed, never blocked or modified.
-- **scripting**: Registers the page recorder (console and fetch/XHR) while recording is switched on (the default), and adds it to already open tabs when the user switches recording on.
+- **scripting**: Registers the page recorder (console and fetch/XHR) while recording is switched on (the default), and adds it to already open tabs when the user switches recording on or, in session mode, when a session starts in the Mac app.
 - **nativeMessaging**: Sends the redacted context to the locally installed Screenshot Note Mac app when the user takes a screenshot. The extension talks only to its own native host.
-- **storage**: Stores the user's settings (recording on/off, body recording, buffer length) and whether the first-run notice was confirmed, and keeps the network buffer in session storage (memory only) across service worker restarts.
+- **storage**: Stores the user's settings (recording on/off, when to record, console and network switches, body recording, buffer length), whether a session is open in the Mac app and whether the first-run notice was confirmed, and keeps the network buffer in session storage (memory only) across service worker restarts.
 
 Remote code: none. All code is bundled in the package.
 
@@ -34,7 +40,7 @@ Certify: data is not sold, not used for purposes unrelated to the single purpose
 
 Put this paragraph near the top of the Store description:
 
-> Recording is on by default: from installation the extension keeps console messages and network request metadata of all tabs (except incognito) in browser memory for 1 to 10 minutes. The data leaves the browser only when you take a screenshot in the Screenshot Note Mac app or download it from the extension window, after cookies, authorization headers and tokens are hidden. One switch in the extension window turns recording off.
+> Recording is on by default while the Screenshot Note app runs: the extension keeps console messages and network request metadata of all tabs (except incognito) in browser memory for 1 to 10 minutes. The data leaves the browser only when you take a screenshot in the Screenshot Note Mac app or download it from the extension window, after cookies, authorization headers and tokens are hidden. In the extension window you can switch recording off, limit it to sessions in Screenshot Note, or record only the console or only the network.
 
 The popup shows the same notice on first open until the user confirms it (`disclosure` in `src/_locales`).
 

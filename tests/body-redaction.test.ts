@@ -41,7 +41,7 @@ test('sensitive body keys match by case-insensitive substring', () => {
 });
 
 test('webRequest bodies over the size limit are not sent half-parsed', async () => {
-  const bg = await loadBackground({ settings: { enabled: true, recordBodies: true, bufferMs: 300_000 } });
+  const bg = await loadBackground({ settings: { recordBodies: true, bufferMs: 300_000 } });
   await new Promise((resolve) => setTimeout(resolve, 10));
   const json = JSON.stringify({ password: 'SECRET', pad: 'x'.repeat(100 * 1024) });
   bg.chrome.webRequest.onBeforeRequest.fire({

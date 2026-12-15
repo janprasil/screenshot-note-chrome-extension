@@ -7,8 +7,16 @@ export const CHANNEL_ACK = 'screenshot-note:ack';
 
 export interface ChannelConfig {
   type: 'config';
+  /** Console or network is recorded; false means the MAIN script emits nothing. */
   enabled: boolean;
+  console: boolean;
+  network: boolean;
   recordBodies: boolean;
+}
+
+/** Page fetch/XHR entries belong to network, console messages and errors to console. */
+export function isNetworkEntry(entry: { kind: string }): boolean {
+  return entry.kind === 'request';
 }
 
 /** A window message is a handshake only from the same window and with the right type. */

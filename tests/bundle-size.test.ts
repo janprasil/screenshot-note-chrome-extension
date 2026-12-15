@@ -9,7 +9,7 @@ const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)
 const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
 
 test('huge requests stay under 16 MiB and the newest are kept', async () => {
-  const bg = await loadBackground({ settings: { enabled: true, recordBodies: false, bufferMs: 300_000 } });
+  const bg = await loadBackground({ settings: { recordBodies: false, bufferMs: 300_000 } });
   await tick();
   // Each URL has 20 000 characters but 40 000 bytes in UTF-8.
   const path = 'ě'.repeat(20_000);
@@ -29,7 +29,7 @@ test('huge requests stay under 16 MiB and the newest are kept', async () => {
 
 test('bundle that cannot be trimmed enough ends with capture.error too-large', async () => {
   const bg = await loadBackground({
-    settings: { enabled: true, recordBodies: false, bufferMs: 300_000 },
+    settings: { recordBodies: false, bufferMs: 300_000 },
     collect: () => ({
       page: { url: 'https://app.example.com/', title: 'ž'.repeat(9_000_000), userAgent: 'u', language: 'cs', geometry: { screenX: 0, screenY: 0, outerWidth: 1, outerHeight: 1, innerWidth: 1, innerHeight: 1, devicePixelRatio: 1, scrollX: 0, scrollY: 0 } },
       entries: [],
@@ -85,7 +85,7 @@ test('trimming drops the largest bodies first and keeps the small ones', () => {
 });
 
 test('network buffer of one tab is capped by size', async () => {
-  const bg = await loadBackground({ settings: { enabled: true, recordBodies: false, bufferMs: 300_000 } });
+  const bg = await loadBackground({ settings: { recordBodies: false, bufferMs: 300_000 } });
   await tick();
   const path = 'a'.repeat(50_000);
   for (let index = 0; index < 200; index++) {

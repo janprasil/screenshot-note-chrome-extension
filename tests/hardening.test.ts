@@ -79,7 +79,7 @@ test('ring buffer recounts an entry that grew after push', () => {
 });
 
 test('oversized form bodies are replaced by a marker', async () => {
-  const bg = await loadBackground({ settings: { enabled: true, recordBodies: true, bufferMs: 300_000 } });
+  const bg = await loadBackground({ settings: { recordBodies: true, bufferMs: 300_000 } });
   await tick();
   bg.chrome.webRequest.onBeforeRequest.fire({
     requestId: 'form',
@@ -178,7 +178,7 @@ test('ring buffer drops entries older than the window on push', () => {
 
 test('incognito windows are never captured', async () => {
   const bg = await loadBackground({
-    settings: { enabled: true, recordBodies: false, bufferMs: 300_000 },
+    settings: { recordBodies: false, bufferMs: 300_000 },
     windows: [
       { id: 2, focused: false, left: 0, top: 0, width: 800, height: 600, tabs: [{ id: 2, windowId: 2, active: true, url: 'https://b.example/', title: 'B' }] },
       { id: 1, focused: true, incognito: true, left: 0, top: 0, width: 1200, height: 800, tabs: [{ id: 1, windowId: 1, active: true, incognito: true, url: 'https://a.example/', title: 'A' }] } as any,
@@ -196,7 +196,7 @@ test('a capture leaves out requests of previous pages in the tab', async () => {
   const documentStart = Date.now() - 600;
   let collected: Record<string, unknown> = { page: { ...page }, documentStart, entries: [] };
   const bg = await loadBackground({
-    settings: { enabled: true, recordBodies: false, bufferMs: 300_000 },
+    settings: { recordBodies: false, bufferMs: 300_000 },
     windows: [{ id: 1, focused: true, left: 0, top: 0, width: 800, height: 600, tabs: [{ id: 1, windowId: 1, active: true, url: 'https://a.example/', title: 'A' }] }],
     collect: () => collected,
   });

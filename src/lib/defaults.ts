@@ -1,13 +1,62 @@
-import type { CapturePolicy, RecorderSettings } from './types.ts';
+import type { CapturePolicy, HostState, RecorderSettings, RecordingState } from './types.ts';
 
 export const PROTOCOL_VERSION = 1;
 export const NATIVE_HOST = 'cz.janprasil.screenshotnote.bridge';
 
+export const DOWNLOAD_URL = 'https://screenshotnote.com/download';
+
 export const DEFAULT_SETTINGS: RecorderSettings = {
-  enabled: true,
   recordBodies: false,
   bufferMs: 5 * 60_000,
+  mode: 'app',
+  recordConsole: true,
+  recordNetwork: true,
 };
+
+/** Stored settings over the defaults; values of a wrong type fall back to the default. */
+export function readSettings(stored: unknown): RecorderSettings {
+  const raw = (stored && typeof stored === 'object' ? stored : {}) as Record<string, unknown>;
+  const flag = (name: 'recordBodies' | 'recordConsole' | 'recordNetwork') => (typeof raw[name] === 'boolean' ? (raw[name] as boolean) : DEFAULT_SETTINGS[name]);
+  return {
+    recordBodies: flag('recordBodies'),
+    recordConsole: flag('recordConsole'),
+    recordNetwork: flag('recordNetwork'),
+    bufferMs: typeof raw.bufferMs === 'number' && Number.isFinite(raw.bufferMs) && raw.bufferMs > 0 ? raw.bufferMs : DEFAULT_SETTINGS.bufferMs,
+    mode: readMode(raw),
+  };
+}
+
+// Settings from 0.1 had an `enabled` switch and no mode.
+function readMode(raw: Record<string, unknown>): RecorderSettings['mode'] {
+  if (raw.enabled === false) return 'off';
+  if (raw.mode === 'session' || raw.mode === 'off' || raw.mode === 'app') return raw.mode;
+  return 'app';
+}
+
+export const NO_HOST: HostState = { appRunning: false, sessionActive: false };
+
+/**
+ * Nothing is recorded while the Mac app is not running, in any mode.
+ * Session mode records only while the host reports an open session, so a host that never sends
+ * session messages means no recording, never recording all the time. Page fetch/XHR entries count as network.
+ */
+export function recordingState(settings: RecorderSettings, host: HostState): RecordingState {
+  const active = host.appRunning && (settings.mode === 'app' || (settings.mode === 'session' && host.sessionActive));
+  const network = active && settings.recordNetwork;
+  return { console: active && settings.recordConsole, network, bodies: network && settings.recordBodies };
+}
+
+export const OFF: RecordingState = { console: false, network: false, bodies: false };
+
+/** Anything at all is recorded. */
+export function isRecording(state: RecordingState): boolean {
+  return state.console || state.network;
+}
+
+/** Most session IDs the host may hold open at once. */
+export const MAX_SESSIONS = 32;
+/** Longest accepted session ID. */
+export const MAX_SESSION_ID_CHARS = 200;
 
 export const COOKIE_HEADERS = ['cookie', 'set-cookie'];
 
@@ -49,15 +98,16 @@ const MAX_LIST = 200;
 
 /**
  * Policy from the host may only add redaction, never remove it.
- * Fields with a wrong type are ignored; bodies leave only while body recording is on.
+ * Fields with a wrong type are ignored; console, network and bodies leave only while they are recorded.
  */
-export function normalizePolicy(input: unknown, settings: RecorderSettings): CapturePolicy {
+export function normalizePolicy(input: unknown, state: RecordingState): CapturePolicy {
   const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const flag = (name: keyof CapturePolicy) => (typeof raw[name] === 'boolean' ? (raw[name] as boolean) : (DEFAULT_POLICY[name] as boolean));
   return {
-    includeConsole: flag('includeConsole'),
-    includeNetwork: flag('includeNetwork'),
-    includeBodies: settings.recordBodies === true && raw.includeBodies === true,
+    // A source switched off in the popup is never sent, whatever the host asks for.
+    includeConsole: state.console && flag('includeConsole'),
+    includeNetwork: state.network && flag('includeNetwork'),
+    includeBodies: state.bodies && raw.includeBodies === true,
     includeElements: flag('includeElements'),
     includeElementText: flag('includeElementText'),
     redactCookies: true,

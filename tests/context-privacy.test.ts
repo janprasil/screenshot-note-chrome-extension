@@ -75,7 +75,7 @@ const twinWindows = () => [
 ];
 async function twinCapture(target: Record<string, unknown>) {
   const windows = twinWindows();
-  const bg = await loadBackground({ settings: { enabled: true, recordBodies: false, bufferMs: 300_000 }, windows,
+  const bg = await loadBackground({ settings: { recordBodies: false, bufferMs: 300_000 }, windows,
     collect: (tabId) => ({ page: tabId === 1 ? page('https://bank.example/', 'Bank') : page('https://app.example/', 'App'), entries: [] }) });
   // The last focused window may decide.
   (bg.chrome.windows as any).getLastFocused = async () => structuredClone(windows[1]);
@@ -96,7 +96,7 @@ test('same-size windows without a title never attach the other window', async ()
 
 // Responses from another site that the page itself cannot read.
 test('cross-site responses keep no headers or redirect path', async () => {
-  const bg = await loadBackground({ settings: { enabled: true, recordBodies: false, bufferMs: 300_000 },
+  const bg = await loadBackground({ settings: { recordBodies: false, bufferMs: 300_000 },
     windows: [{ id: 1, focused: true, left: 0, top: 0, width: 800, height: 600, tabs: [{ id: 1, windowId: 1, active: true, url: 'https://a.example/', title: 'A' }] }],
     collect: () => ({ page: page('https://a.example/', 'A'), entries: [] }) });
   await tick();

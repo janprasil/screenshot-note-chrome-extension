@@ -41,18 +41,31 @@ Extension → host:
 
 | type | fields | meaning |
 |---|---|---|
-| `hello` | `protocol`, `extensionVersion`, `browser` | sent after connecting |
-| `pong` | `id`, `protocol`, `enabled` | reply to `ping` |
+| `hello` | `protocol`, `extensionVersion`, `browser`, `features?` | sent after connecting; `features` contains `"session"` |
+| `pong` | `id`, `protocol`, `enabled`, `recording?` | reply to `ping`; `recording` says whether anything is recorded right now |
 | `capture.result` | `id`, `bundle` | result, format below |
-| `capture.error` | `id`, `code`, `message` | `disabled`, `no-tab`, `too-large`, `internal` |
+| `capture.error` | `id`, `code`, `message` | `disabled` (nothing recorded right now), `no-tab`, `too-large`, `internal` |
 
 Host → extension:
 
 | type | fields | meaning |
 |---|---|---|
-| `hello` | `protocol`, `app?: {version, running}` | confirms the connection |
+| `hello` | `protocol`, `app?: {version, running}`, `features?` | confirms the connection; the app sends `features: ["session"]` |
 | `ping` | `id` | availability check |
 | `capture.request` | `id`, `policy?`, `target?` | asks for context |
+| `session.start` | `session` | a session is open in the app |
+| `session.end` | `session` | the session was saved or discarded |
+
+### Sessions
+
+The extension records only while the app runs: from a `hello` without `app.running: false` until an offline `hello` or a lost connection (any `app` mode). The default mode "Continuously while Screenshot Note runs" needs nothing more, so it works with every app version. In mode "Only during a session" the extension records only while the app also reports at least one open session.
+
+- `session` is an opaque string ID, 1 to 200 characters. Start and end are idempotent; the extension keeps at most 32 open IDs.
+- The app sends `session.start` before the `capture.request` of the first screenshot of a session (also from Shortcuts actions and screen recordings), so the first screenshot gets what the extension has (usually nothing). It sends `session.end` when the session is saved, discarded or parked, and when the app quits.
+- Every `hello` from the host ends all sessions. The app re-sends `session.start` for its open sessions right after its own `hello`. The bridge's offline `hello` (`app.running: false`, the app quit or crashed) and a lost Native Messaging connection therefore stop recording too.
+- An app without `features: ["session"]` never sends session messages. In session mode the extension then records nothing and the popup asks the user to update the app; it never falls back to recording all the time.
+- In mode "Continuously" the session messages have no effect.
+- The protocol stays at version 1: the messages are additions that older apps and extensions ignore. The app (4.7 and older) accepts only extensions with `protocol` 1, so a version bump would cut them off.
 
 `target` (all optional):
 - `windowBounds: {x, y, width, height}`: the browser window from `CGWindowListCopyWindowInfo` in points, origin top left. The extension matches it against `chrome.windows` with a tolerance of 8 points.
@@ -61,6 +74,7 @@ Host → extension:
 - Without a match, the last focused window is used.
 
 `policy` (`CapturePolicy`) is set by the app. Missing fields get the defaults from `src/lib/defaults.ts`. The policy can only add redaction, never remove it:
+- `includeConsole` and `includeNetwork` apply only while the user records that source (popup switches); otherwise they are `false`, whatever the host sends.
 - `redactCookies` and `redactAuthHeaders` are always `true`, whatever the host sends.
 - `redactHeaders`, `redactQueryParams` and `redactBodyKeys` from the host are added to the defaults.
 - `includeBodies` applies only while the user has body recording switched on in the popup.

@@ -8,7 +8,17 @@ const out = 'dist';
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 
-const common = { bundle: true, target: 'chrome116', sourcemap: watch ? 'inline' : false, logLevel: 'info' };
+// Each Mac app environment registers its own native host; staging and local builds of the extension talk to theirs.
+const HOSTS = {
+  production: 'cz.janprasil.screenshotnote.bridge',
+  staging: 'cz.janprasil.screenshotnote.staging.bridge',
+  local: 'cz.janprasil.screenshotnote.local.bridge',
+};
+const environment = { test: 'staging' }[process.env.SCREENSHOT_NOTE_ENV] ?? process.env.SCREENSHOT_NOTE_ENV ?? 'production';
+if (!(environment in HOSTS)) throw new Error(`SCREENSHOT_NOTE_ENV must be production, staging or local, not ${environment}`);
+console.log(`Native host: ${HOSTS[environment]} (${environment})`);
+
+const common = { bundle: true, target: 'chrome116', sourcemap: watch ? 'inline' : false, logLevel: 'info', define: { __SN_NATIVE_HOST__: JSON.stringify(HOSTS[environment]) } };
 const configs = [
   { ...common, entryPoints: ['src/background.ts'], outfile: `${out}/background.js`, format: 'esm' },
   { ...common, entryPoints: ['src/popup/popup.ts'], outfile: `${out}/popup.js`, format: 'esm' },

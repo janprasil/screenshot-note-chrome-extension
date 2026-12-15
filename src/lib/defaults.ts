@@ -1,7 +1,9 @@
 import type { CapturePolicy, HostState, RecorderSettings, RecordingState } from './types.ts';
 
 export const PROTOCOL_VERSION = 1;
-export const NATIVE_HOST = 'cz.janprasil.screenshotnote.bridge';
+// scripts/build.mjs sets the host of the Mac app environment (SCREENSHOT_NOTE_ENV); tests and the Store build use production.
+declare const __SN_NATIVE_HOST__: string | undefined;
+export const NATIVE_HOST = typeof __SN_NATIVE_HOST__ === 'string' ? __SN_NATIVE_HOST__ : 'cz.janprasil.screenshotnote.bridge';
 
 export const DOWNLOAD_URL = 'https://screenshotnote.com/download';
 

@@ -73,6 +73,7 @@ test('an offline hello or a lost host ends every session', async () => {
   await tick();
   assert.equal(bg.local.data.sessionActive, false);
   assert.equal((await status(bg)).hostSessions, false);
+  assert.equal((await status(bg)).appRunning, false, 'a stopped app is not reported as too old');
 
   bg.port.onMessage.fire({ type: 'session.start', session: 'draft' });
   await tick();
@@ -98,6 +99,16 @@ test('at most MAX_SESSIONS IDs are kept open', async () => {
   for (let index = 0; index < 32; index++) bg.port.onMessage.fire({ type: 'session.end', session: `s${index}` });
   await tick();
   assert.equal(bg.local.data.sessionActive, false);
+});
+
+test('a quick end and restart of a session leaves the page recorder registered', async () => {
+  const bg = await loadBackground({ settings: session });
+  await tick();
+  bg.port.onMessage.fire({ type: 'session.start', session: 'draft' });
+  bg.port.onMessage.fire({ type: 'session.end', session: 'draft' });
+  bg.port.onMessage.fire({ type: 'session.start', session: 'draft' });
+  await tick(50);
+  assert.equal(bg.chrome.scripting.registered.length, 1);
 });
 
 test('always mode ignores sessions', async () => {

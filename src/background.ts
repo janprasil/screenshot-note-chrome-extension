@@ -95,8 +95,16 @@ function sessionChanged(): void {
 
 const PAGE_RECORDER_ID = 'page-recorder';
 
+// Calls run one after another; each reads the state when it starts, so a quick off → on cannot leave the recorder unregistered.
+let recorderSync: Promise<void> = Promise.resolve();
+
 /** The MAIN script is in pages only while console or network is recorded; switching on adds it to open tabs. */
-async function syncPageRecorder(injectOpenTabs: boolean): Promise<void> {
+function syncPageRecorder(injectOpenTabs: boolean): Promise<void> {
+  recorderSync = recorderSync.then(() => applyPageRecorder(injectOpenTabs));
+  return recorderSync;
+}
+
+async function applyPageRecorder(injectOpenTabs: boolean): Promise<void> {
   try {
     const wanted = isRecording(state);
     const registered = (await chrome.scripting.getRegisteredContentScripts({ ids: [PAGE_RECORDER_ID] })).length > 0;
@@ -487,6 +495,8 @@ let retryDelay = 5_000;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 // The app announced session messages in its hello.
 let hostSessions = false;
+// The bridge reported the app as not running (offline hello).
+let appRunning = false;
 
 function connect(): void {
   if (port || retryTimer) return;
@@ -503,6 +513,7 @@ function connect(): void {
     port = undefined;
     connected = false;
     hostSessions = false;
+    appRunning = false;
     // Without the host nobody can end a session; session mode stops recording.
     clearSessions();
     scheduleReconnect();
@@ -526,7 +537,8 @@ async function handleHost(message: HostMessage): Promise<void> {
   if (message.type === 'hello') {
     // Every hello starts afresh: the app re-sends its open sessions after it, an offline hello leaves none.
     const { app, features } = message;
-    hostSessions = app?.running !== false && Array.isArray(features) && features.includes('session');
+    appRunning = app?.running !== false;
+    hostSessions = appRunning && Array.isArray(features) && features.includes('session');
     clearSessions();
     return;
   }
@@ -566,7 +578,7 @@ chrome.runtime.onMessage.addListener((message: PopupMessage, sender, respond) =>
   // Only extension pages, never content scripts.
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL(''))) return false;
   if (message.type === 'status') {
-    respond({ connected, lastError, enabled: settings.enabled, host: NATIVE_HOST, hostSessions, sessionActive: sessions.size > 0 });
+    respond({ connected, lastError, enabled: settings.enabled, host: NATIVE_HOST, appRunning, hostSessions, sessionActive: sessions.size > 0 });
     return false;
   }
   if (message.type === 'reconnect') {

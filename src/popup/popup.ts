@@ -51,7 +51,8 @@ async function refreshStatus(): Promise<void> {
   $('status').title = status?.lastError ?? '';
   // Session state matters only in session mode with recording on.
   const sessionMode = $<HTMLInputElement>('enabled').checked && $<HTMLSelectElement>('mode').value === 'session';
-  const unsupported = sessionMode && Boolean(status?.connected) && !status?.hostSessions;
+  // A stopped app reports no features either; only a running app without session support gets the warning.
+  const unsupported = sessionMode && Boolean(status?.appRunning) && !status?.hostSessions;
   $('sessionUnsupported').hidden = !unsupported;
   $('sessionState').hidden = !sessionMode || unsupported;
   $('sessionState').textContent = chrome.i18n.getMessage(status?.sessionActive ? 'sessionRunning' : 'sessionWaiting');

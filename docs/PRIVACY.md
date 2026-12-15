@@ -1,9 +1,10 @@
 # Privacy and redaction
 
-This document describes what the extension records, where it keeps it and how it is redacted. The user-facing privacy policy is in [STORE.md](STORE.md).
+This document describes what the extension records, where it keeps it and how it is redacted. The user-facing privacy policy is article 3 of the Screenshot Note app privacy policy at https://screenshotnote.com/legal/apps_privacy (managed in Backoffice).
 
 ## What is recorded and where it lives
 
+- Recording is on by default from installation, in all tabs except incognito. The popup shows a notice about this until the user confirms it. One switch in the popup turns recording off in all tabs; access can be limited per site in Chrome (Site access).
 - Console messages, errors and fetch/XHR records live in the memory of the tab's content script. They are discarded on navigation.
 - webRequest records (URLs, headers including cookies, status codes, timing) live in the service worker and in `chrome.storage.session`. Session storage is in memory: it survives a worker restart but not a browser restart. Nothing is written to disk.
 - The buffer is limited by time (5 minutes by default), by count (2000 page entries, 500 requests per tab) and by size (page entries at most 8 Mi characters of JSON, webRequest records at most 4 Mi characters per tab). Closing the tab deletes it.
@@ -22,7 +23,7 @@ Redaction runs inside the extension on export (`src/lib/redact.ts`). The Mac app
 
 - Cookie values (`Cookie`, `Set-Cookie`) are always hidden. Names stay.
 - Authorization headers (`Authorization`, `X-Api-Key`, CSRF and similar) are always hidden. On top of the exact list, every header and query parameter is hidden when its name contains `token`, `secret`, `key`, `auth`, `session`, `csrf`, `signature`, `credential`, `password`, `pass`, `pwd`, `otp`, `jwt`, `assertion`, `oidc`, `principal`, `appcheck` or `dpop` (for example `PRIVATE-TOKEN`, `X-Amz-Signature`). This also catches harmless names such as `keyword` or `author`, on purpose. Exceptions are `Keep-Alive`, `Access-Control-Allow-Credentials`, `WWW-Authenticate` and `Proxy-Authenticate`.
-- Sensitive query parameters (token, code, key and others) are always hidden. The same applies to parameters in the URL fragment (`#access_token=…`, `#/path?token=…`) and to URLs in the `Location`, `Referer`, `Origin`, `Content-Location` and `Refresh` headers and in `redirectURL`. URLs in stack traces, error messages, network errors and any other header that contains a URL (for example `Link`) are redacted too. A URL nested inside a parameter value (`redirect_uri=…`) is not redacted again yet.
+- Sensitive query parameters (token, code, key and others) are always hidden. The same applies to parameters in the URL fragment (`#access_token=…`, `#/path?token=…`) and to URLs in the `Location`, `Referer`, `Origin`, `Content-Location` and `Refresh` headers and in `redirectURL`. URLs in stack traces, error messages, network errors and any other header that contains a URL (for example `Link`) are redacted too. A URL nested inside a parameter value (`redirect_uri=…`) is not redacted again.
 - Secrets in the URL path: known capability URLs (Slack and Discord webhooks, Screenshot Note share links) lose everything after their prefix. Any path segment of 20 or more characters that mixes letters and digits, or is long hex, is replaced with `[redacted]` (reset and magic links). UUIDs, file names with an extension and slugs split by `-`, `_` or `.` stay. A short token or one that is all letters is not recognized.
 - Bodies (optional): keys containing `pass`, `secret`, `token`, `otp`, `card`, `auth`, `key`, `session`, `cookie`, `credential`, `jwt`, `assertion`, `saml`, `verifier`, `cvc`, `iban`, `ssn` and similar, or named `pin`, `pan` or `cc`, are hidden in JSON, form data and multipart. The same list applies to console text and to objects serialized in the page. JWTs and payment card numbers (13–19 digits starting with 2–6 and a valid Luhn sum) are hidden by value in text, whatever their key; JSON numbers are left alone so timestamps stay readable. Truncated or unparsable bodies are replaced with `[body omitted: …]`; raw text is never sent. JSON nested deeper than 3 levels and broken nested JSON are replaced with `[nested value omitted]`. Matching on part of a key also hides harmless keys (`author`, `monkey`), on purpose. Values inside a GraphQL query string (`login(password: "…")`) are not redacted.
 - Element map (optional texts): without element texts the accessible name (`aria-label`, `title`, `alt`, `placeholder`) is omitted as well. Values of `password` fields never reach the element map. Elements hidden under an opaque layer (an open modal) are left out on a best-effort basis: an overlay that ignores pointer events, a semi-transparent one or a very complex page can still let covered elements and their texts through.
@@ -35,7 +36,7 @@ A request to another site than the page (registrable domain differs, for example
 
 ## After export
 
-The extension sends the bundle only to the local native host. What happens next is decided by the Mac app: by default context is saved for local folders and switched off for cloud folders. Attachments uploaded to the cloud are not end-to-end encrypted yet.
+The extension sends the bundle only to the local native host. What happens next is decided by the Mac app: by default context is saved for local folders and switched off for cloud folders. Attachments uploaded to the cloud are not end-to-end encrypted.
 
 ## Permissions
 

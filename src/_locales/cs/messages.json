@@ -10,5 +10,7 @@
   "reconnect": { "message": "Připojit znovu" },
   "export": { "message": "Stáhnout kontext této záložky" },
   "exportHint": { "message": "Cookies, autorizační hlavičky a známá pole s tokeny se ve staženém souboru skryjí." },
-  "exportFailed": { "message": "Export selhal" }
+  "exportFailed": { "message": "Export selhal" },
+  "disclosure": { "message": "Rozšíření od instalace nahrává zprávy konzole a síťové požadavky ve všech záložkách kromě anonymních. Data zůstávají v paměti prohlížeče po dobu nastavenou níže a opustí ji, jen když pořídíte snímek ve Screenshot Note nebo je tady stáhnete. Nahrávání vypnete zrušením volby „Nahrávat konzoli a síť“." },
+  "disclosureOk": { "message": "Rozumím" }
 }

@@ -1,4 +1,4 @@
-import { AUTH_HEADERS, BENIGN_HEADERS, COOKIE_HEADERS, SENSITIVE_NAME_PATTERN } from './defaults.ts';
+import { AUTH_HEADERS, BENIGN_HEADERS, COOKIE_HEADERS, SENSITIVE_NAME_PATTERN, foldName } from './defaults.ts';
 import { isSecretValue, isSensitiveKeyName, redactSecretValues } from './sensitive.ts';
 import type { CapturePolicy, Header } from './types.ts';
 
@@ -29,7 +29,7 @@ export function redactSetCookieHeader(value: string): string {
 
 export function redactHeaders(headers: Header[] | undefined, policy: CapturePolicy): Header[] {
   if (!headers) return [];
-  const custom = new Set(policy.redactHeaders.map((name) => name.toLowerCase()));
+  const custom = new Set(policy.redactHeaders.map(foldName));
   return headers.map(({ name, value }) => {
     const lower = name.toLowerCase();
     if (policy.redactCookies && lower === 'cookie') return { name, value: redactCookieHeader(value) };
@@ -38,7 +38,7 @@ export function redactHeaders(headers: Header[] | undefined, policy: CapturePoli
     }
     const sensitiveName = AUTH_HEADERS.includes(lower) || (SENSITIVE_NAME_PATTERN.test(lower) && !BENIGN_HEADERS.includes(lower));
     if (policy.redactAuthHeaders && sensitiveName) return { name, value: redactAuthValue(value) };
-    if (custom.has(lower)) return { name, value: REDACTED };
+    if (custom.has(foldName(name))) return { name, value: REDACTED };
     if (URL_HEADERS.includes(lower)) return { name, value: redactUrl(value, policy) };
     if (lower === 'refresh') {
       // The whole rest of the header is redacted as a URL; quotes are stripped only at the edges.
@@ -67,8 +67,9 @@ function redactAuthValue(value: string): string {
 /** Redacts credentials and sensitive parameters in the query and fragment, also for relative URLs. */
 export function redactUrl(url: string, policy: CapturePolicy): string {
   if (typeof url !== 'string') return '';
-  const names = new Set(policy.redactQueryParams.map((name) => name.toLowerCase()));
-  const sensitive = (name: string) => names.has(name.toLowerCase()) || SENSITIVE_NAME_PATTERN.test(name);
+  // Names are compared folded (trimmed, case-folded, NFC) on both sides, like the dedup of policy names.
+  const names = new Set(policy.redactQueryParams.map(foldName));
+  const sensitive = (name: string) => names.has(foldName(name)) || SENSITIVE_NAME_PATTERN.test(name);
   let base = url;
   let query: string | undefined;
   let fragment: string | undefined;
@@ -211,11 +212,8 @@ export function redactBody(
 }
 
 function sensitiveBodyKey(policy: CapturePolicy): Sensitive {
-  const keys = new Set(policy.redactBodyKeys.map((key) => key.toLowerCase()));
-  return (key) => {
-    const lower = key.toLowerCase();
-    return keys.has(lower) || isSensitiveKeyName(key);
-  };
+  const keys = new Set(policy.redactBodyKeys.map(foldName));
+  return (key) => keys.has(foldName(key)) || isSensitiveKeyName(key);
 }
 
 // A "key": value pair in free text; the value is a string, a number, or a flat object or array.

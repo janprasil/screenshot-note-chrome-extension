@@ -20,6 +20,8 @@
   "modeApp": { "message": "Continuously while Screenshot Note runs" },
   "modeOff": { "message": "Off" },
   "appNotRunning": { "message": "Screenshot Note is not running. Open the app so the extension can record." },
+  "updateExtension": { "message": "The Screenshot Note app is newer than the extension. Update the extension." },
+  "updateApp": { "message": "The extension is newer than the Screenshot Note app. Update the app." },
   "appMissing": { "message": "The extension needs the Screenshot Note app for Mac with browser context switched on." },
   "downloadApp": { "message": "Download Screenshot Note for Mac" },
   "disclosure": { "message": "While the Screenshot Note app runs, this extension records console messages and network requests in all tabs except incognito. The data stays in browser memory for the time set below and leaves it only when you take a screenshot in Screenshot Note or download it here. Under \"Record\" you can limit recording to sessions or switch it off, and below you can switch off console or network separately." },

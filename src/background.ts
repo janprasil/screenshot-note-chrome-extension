@@ -36,8 +36,12 @@ let flushTimer: ReturnType<typeof setTimeout> | undefined;
 const ready = (async () => {
   const { settings: stored } = await chrome.storage.local.get('settings');
   settings = readSettings(stored);
-  // A new worker has not heard from the app yet. The stored host state and the page recorder stay as the previous
-  // worker left them, so open tabs keep their buffers; the first hello or disconnect replaces them (hostKnown).
+  // A new worker has not heard from the app yet. After a worker restart the stored host state and the page recorder
+  // stay as the previous worker left them, so open tabs keep their buffers; the first hello or disconnect replaces
+  // them (hostKnown). Session storage is empty after a browser restart: then the app is not known to run.
+  const { worker } = await chrome.storage.session.get('worker');
+  if (!worker) await chrome.storage.local.set({ host: hostState() });
+  await chrome.storage.session.set({ worker: true });
   state = recordingState(settings, hostState());
   registerBodyListener();
   const saved = await chrome.storage.session.get(null);
@@ -72,7 +76,8 @@ function hostState(): HostState {
 function applyState(): void {
   const before = state;
   state = recordingState(settings, hostState());
-  void syncPageRecorder(!isRecording(before) && isRecording(state));
+  // Before the app answers, the recorder stays as the previous worker left it.
+  if (hostKnown) void syncPageRecorder(!isRecording(before) && isRecording(state));
   registerBodyListener();
   // Dropped when recording of a source ends or the settings exclude it; an unknown host alone keeps restored buffers.
   const allowed = settingsAllow();

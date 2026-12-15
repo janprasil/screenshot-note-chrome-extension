@@ -9,6 +9,7 @@ const session = { recordBodies: false, bufferMs: 300_000, mode: 'session', recor
 const app = { ...session, mode: 'app' };
 const running = { appRunning: true, sessionActive: false };
 const request = (id: string) => ({ requestId: id, tabId: 1, url: `https://app.example.com/${id}`, method: 'GET', type: 'xmlhttprequest', timeStamp: Date.now() });
+const netKeys = (bg: Awaited<ReturnType<typeof loadBackground>>) => Object.keys(bg.session.data).filter((key) => key.startsWith('net:'));
 const status = (bg: Awaited<ReturnType<typeof loadBackground>>) =>
   new Promise<any>((resolve) => bg.chrome.runtime.onMessage.fire({ type: 'status' }, { id: 'ext', url: 'chrome-extension://ext/popup.html' }, resolve));
 
@@ -51,7 +52,7 @@ test('app mode records only between an online hello and the app going away', asy
   bg.port.onMessage.fire({ type: 'hello', protocol: 1, app: { running: false } });
   await tick();
   assert.equal(bg.chrome.scripting.registered.length, 0);
-  assert.deepEqual(bg.session.data, {}, 'buffers are dropped when the app stops');
+  assert.deepEqual(netKeys(bg), [], 'buffers are dropped when the app stops');
   const refused = await bg.request({ type: 'capture.request', id: 'z' });
   assert.equal(refused.code, 'disabled');
 });
@@ -89,7 +90,7 @@ test('session mode records nothing until the host opens a session', async () => 
   await tick(FLUSH_MS);
   assert.equal((bg.local.data.host as any).sessionActive, false);
   assert.equal(bg.chrome.scripting.registered.length, 0);
-  assert.deepEqual(bg.session.data, {}, 'recorded requests are dropped when the session ends');
+  assert.deepEqual(netKeys(bg), [], 'recorded requests are dropped when the session ends');
 });
 
 test('a session stays open until every reported session ends', async () => {
@@ -212,7 +213,7 @@ test('content script follows the session state from local storage', async () => 
 });
 
 test('a restarted worker leaves the host state alone until the app answers', async () => {
-  const bg = await loadBackground({ settings: app, host: running, hostHello: false });
+  const bg = await loadBackground({ settings: app, host: running, hostHello: false, session: { worker: true } });
   await tick();
   assert.deepEqual(bg.local.data.host, running, 'open tabs keep their buffers while the new worker waits');
   bg.port.onDisconnect.fire();
@@ -230,4 +231,14 @@ test('status reflects settings saved just before it is asked', async () => {
 
 test('a legacy off switch wins over a mode', () => {
   assert.equal(readSettings({ enabled: false, mode: 'session' }).mode, 'off');
+});
+
+test('after a browser restart the app is not known to run until it answers', async () => {
+  // Session storage is empty after a browser restart; local storage still says the app ran.
+  const bg = await loadBackground({ settings: app, host: running, hostHello: false });
+  await tick();
+  assert.deepEqual(bg.local.data.host, { appRunning: false, sessionActive: false });
+  bg.port.onMessage.fire(RUNNING_APP);
+  await tick();
+  assert.deepEqual(bg.local.data.host, running);
 });

@@ -16,7 +16,9 @@ install();
 
 function install(): void {
   let recordBodies = false;
-  let enabled = true;
+  // Until the first config both sources are on; the content script drops what is not recorded.
+  let recordConsole = true;
+  let recordNetwork = true;
   let port: MessagePort | undefined;
   // Entries wait in a queue until the channel is up.
   const queue: string[] = [];
@@ -29,7 +31,10 @@ function install(): void {
     port.onmessage = (message: MessageEvent<ChannelConfig>) => {
       if (message.data?.type !== 'config') return;
       recordBodies = Boolean(message.data.recordBodies);
-      enabled = message.data.enabled !== false;
+      const enabled = message.data.enabled !== false;
+      // Missing fields count as on.
+      recordConsole = enabled && message.data.console !== false;
+      recordNetwork = enabled && message.data.network !== false;
       if (!enabled) queue.length = 0;
     };
     port.postMessage({ type: CHANNEL_ACK });
@@ -41,7 +46,7 @@ function install(): void {
 
   // Entries go as JSON text so the content script can measure them before parsing.
   const emit = (entry: PageEntry) => {
-    if (!enabled) return;
+    if (!(entry.kind === 'request' ? recordNetwork : recordConsole)) return;
     try {
       const text = JSON.stringify(entry);
       if (port) port.postMessage(text);
@@ -56,7 +61,7 @@ function install(): void {
     const original = console[level].bind(console);
     console[level] = (...args: unknown[]) => {
       // With recording off, the page must not pay for serialization.
-      if (enabled) emit({
+      if (recordConsole) emit({
         kind: 'console',
         time: Date.now(),
         level,
@@ -95,7 +100,7 @@ function install(): void {
     });
   });
 
-  const wantsBody = (type: string) => enabled && recordBodies && TEXT_TYPES.test(type) && !STREAM_TYPES.test(type);
+  const wantsBody = (type: string) => recordNetwork && recordBodies && TEXT_TYPES.test(type) && !STREAM_TYPES.test(type);
 
   const originalFetch = window.fetch;
   window.fetch = async function (input: RequestInfo | URL, init?: RequestInit) {
@@ -103,7 +108,7 @@ function install(): void {
     const request = input instanceof Request ? input : undefined;
     const method = (init?.method ?? request?.method ?? 'GET').toUpperCase();
     const url = absoluteUrl(request ? request.url : String(input));
-    const requestBody = enabled && recordBodies ? bodyText(init?.body) : undefined;
+    const requestBody = recordNetwork && recordBodies ? bodyText(init?.body) : undefined;
     try {
       const response = await originalFetch.call(this, input, init);
       const base = { kind: 'request' as const, time: start, api: 'fetch' as const, method, url, status: response.status, durationMs: Date.now() - start, requestBody };
@@ -134,7 +139,7 @@ function install(): void {
   XMLHttpRequest.prototype.send = function (this: XMLHttpRequest, body?: Document | XMLHttpRequestBodyInit | null) {
     const info = meta.get(this);
     const start = Date.now();
-    const requestBody = enabled && recordBodies ? bodyText(body ?? undefined) : undefined;
+    const requestBody = recordNetwork && recordBodies ? bodyText(body ?? undefined) : undefined;
     // One listener per send(), otherwise a reused XHR reports old requests.
     this.addEventListener('loadend', () => {
       if (!info) return;

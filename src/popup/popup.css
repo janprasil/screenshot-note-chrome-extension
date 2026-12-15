@@ -97,3 +97,23 @@ button.secondary {
 .notice p {
   margin: 0 0 8px;
 }
+
+fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0 0 0 22px;
+}
+
+fieldset:disabled {
+  opacity: 0.5;
+}
+
+.row.nested {
+  padding-left: 22px;
+}
+
+.warning {
+  color: var(--off);
+  font-size: 12px;
+  margin: 4px 0;
+}

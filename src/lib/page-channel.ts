@@ -7,7 +7,10 @@ export const CHANNEL_ACK = 'screenshot-note:ack';
 
 export interface ChannelConfig {
   type: 'config';
+  /** Console or network is recorded; false means the MAIN script emits nothing. */
   enabled: boolean;
+  console: boolean;
+  network: boolean;
   recordBodies: boolean;
 }
 

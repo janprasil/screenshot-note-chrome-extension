@@ -11,6 +11,15 @@
   "export": { "message": "Download context of this tab" },
   "exportHint": { "message": "Cookies, auth headers and known token fields are redacted in the download." },
   "exportFailed": { "message": "Export failed" },
-  "disclosure": { "message": "This extension records console messages and network requests in all tabs except incognito, from installation. The data stays in browser memory for the time set below and leaves it only when you take a screenshot in Screenshot Note or download it here. Untick \"Record console and network\" to stop recording." },
+  "mode": { "message": "When" },
+  "modeAlways": { "message": "Always" },
+  "modeSession": { "message": "Only during a session" },
+  "modeSessionHint": { "message": "Records from the first screenshot of a session in Screenshot Note until it is saved or discarded. Messages and requests from before the first screenshot are missing." },
+  "sessionRunning": { "message": "A session is open, recording." },
+  "sessionWaiting": { "message": "Not recording, no session is open." },
+  "sessionUnsupported": { "message": "This version of Screenshot Note does not report sessions, so nothing is recorded. Update the app." },
+  "recordConsole": { "message": "Console and errors" },
+  "recordNetwork": { "message": "Network requests" },
+  "disclosure": { "message": "This extension records console messages and network requests in all tabs except incognito, from installation. The data stays in browser memory for the time set below and leaves it only when you take a screenshot in Screenshot Note or download it here. Untick \"Record console and network\" to stop recording, or limit it to sessions or to console or network only." },
   "disclosureOk": { "message": "OK" }
 }

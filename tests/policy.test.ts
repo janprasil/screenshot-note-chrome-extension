@@ -15,14 +15,14 @@ const hostile = {
 };
 
 test('host policy can only add redaction', () => {
-  const policy = normalizePolicy(hostile as any, { enabled: true, recordBodies: false, bufferMs: 300_000 });
+  const policy = normalizePolicy(hostile as any, { console: true, network: true, bodies: false });
   assert.equal(policy.redactCookies, true);
   assert.equal(policy.redactAuthHeaders, true);
   assert.equal(policy.includeBodies, false);
   for (const name of DEFAULT_POLICY.redactQueryParams) assert.ok(policy.redactQueryParams.includes(name), name);
   for (const name of DEFAULT_POLICY.redactBodyKeys) assert.ok(policy.redactBodyKeys.includes(name), name);
 
-  const merged = normalizePolicy({ redactQueryParams: ['tenant'], redactHeaders: ['X-Tenant'], includeBodies: true }, { enabled: true, recordBodies: true, bufferMs: 300_000 });
+  const merged = normalizePolicy({ redactQueryParams: ['tenant'], redactHeaders: ['X-Tenant'], includeBodies: true }, { console: true, network: true, bodies: true });
   assert.ok(merged.redactQueryParams.includes('tenant'));
   assert.ok(merged.redactQueryParams.includes('access_token'));
   assert.deepEqual(merged.redactHeaders, ['X-Tenant']);
@@ -32,7 +32,7 @@ test('host policy can only add redaction', () => {
 test('policy fields with wrong types are ignored', () => {
   const policy = normalizePolicy(
     { includeConsole: 'no', includeNetwork: 0, redactQueryParams: 'token', redactBodyKeys: [1, 'pin'], redactHeaders: { a: 1 }, windowMs: '5', maxBodyBytes: null } as any,
-    { enabled: true, recordBodies: false, bufferMs: 300_000 },
+    { console: true, network: true, bodies: false },
   );
   assert.equal(policy.includeConsole, true);
   assert.equal(policy.includeNetwork, true);
@@ -41,12 +41,12 @@ test('policy fields with wrong types are ignored', () => {
   assert.deepEqual(policy.redactHeaders, []);
   assert.equal(policy.windowMs, DEFAULT_POLICY.windowMs);
   assert.equal(policy.maxBodyBytes, DEFAULT_POLICY.maxBodyBytes);
-  assert.deepEqual(normalizePolicy('garbage' as any, { enabled: true, recordBodies: false, bufferMs: 1 }), DEFAULT_POLICY);
+  assert.deepEqual(normalizePolicy('garbage' as any, { console: true, network: true, bodies: false }), DEFAULT_POLICY);
 });
 
 test('capture.request cannot switch off cookie redaction or read inactive tabs', async () => {
   const bg = await loadBackground({
-    settings: { enabled: true, recordBodies: false, bufferMs: 300_000 },
+    settings: { console: true, network: true, bodies: false },
     windows: [
       {
         id: 1, focused: true, left: 0, top: 0, width: 1200, height: 800,
@@ -92,14 +92,14 @@ test('windows with the same bounds are told apart by title, then by the last foc
   const bounds = { x: 0, y: 25, width: 1440, height: 875 };
   const two = [win(1, 'Bank'), win(2, 'App')];
 
-  let bg = await loadBackground({ settings: { enabled: true, recordBodies: false, bufferMs: 300_000 }, windows: two, lastFocused: 1 });
+  let bg = await loadBackground({ settings: { console: true, network: true, bodies: false }, windows: two, lastFocused: 1 });
   let reply = await bg.request({ type: 'capture.request', id: '1', target: { windowBounds: bounds, windowTitle: 'App - Google Chrome' } });
   assert.equal(reply.bundle.page.url, 'https://app.example.com/');
 
   reply = await bg.request({ type: 'capture.request', id: '2', target: { windowBounds: bounds, windowTitle: 'Something else' } });
   assert.equal(reply.bundle.page.url, 'https://bank.example.com/');
 
-  bg = await loadBackground({ settings: { enabled: true, recordBodies: false, bufferMs: 300_000 }, windows: two, lastFocused: 99 });
+  bg = await loadBackground({ settings: { console: true, network: true, bodies: false }, windows: two, lastFocused: 99 });
   reply = await bg.request({ type: 'capture.request', id: '3', target: { windowBounds: bounds } });
   assert.notEqual(reply.type, 'capture.result');
 });

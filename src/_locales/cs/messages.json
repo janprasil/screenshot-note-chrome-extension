@@ -11,6 +11,15 @@
   "export": { "message": "Stáhnout kontext této záložky" },
   "exportHint": { "message": "Cookies, autorizační hlavičky a známá pole s tokeny se ve staženém souboru skryjí." },
   "exportFailed": { "message": "Export selhal" },
-  "disclosure": { "message": "Rozšíření od instalace nahrává zprávy konzole a síťové požadavky ve všech záložkách kromě anonymních. Data zůstávají v paměti prohlížeče po dobu nastavenou níže a opustí ji, jen když pořídíte snímek ve Screenshot Note nebo je tady stáhnete. Nahrávání vypnete zrušením volby „Nahrávat konzoli a síť“." },
+  "mode": { "message": "Kdy" },
+  "modeAlways": { "message": "Vždy" },
+  "modeSession": { "message": "Jen během relace" },
+  "modeSessionHint": { "message": "Nahrává se od prvního snímku relace ve Screenshot Note do jejího uložení nebo zahození. Zprávy a požadavky z doby před prvním snímkem chybí." },
+  "sessionRunning": { "message": "Relace probíhá, nahrává se." },
+  "sessionWaiting": { "message": "Nenahrává se, žádná relace neprobíhá." },
+  "sessionUnsupported": { "message": "Tato verze Screenshot Note začátek relace nehlásí, proto se nenahrává. Aktualizujte aplikaci." },
+  "recordConsole": { "message": "Konzole a chyby" },
+  "recordNetwork": { "message": "Síťové požadavky" },
+  "disclosure": { "message": "Rozšíření od instalace nahrává zprávy konzole a síťové požadavky ve všech záložkách kromě anonymních. Data zůstávají v paměti prohlížeče po dobu nastavenou níže a opustí ji, jen když pořídíte snímek ve Screenshot Note nebo je tady stáhnete. Nahrávání vypnete zrušením volby „Nahrávat konzoli a síť“, omezit ho můžete na dobu relace nebo jen na konzoli či síť." },
   "disclosureOk": { "message": "Rozumím" }
 }

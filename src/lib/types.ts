@@ -142,8 +142,21 @@ export interface CaptureBundle {
   trimmed?: { bodies: boolean; network: number; console: number; elements: number; largeBodies?: number };
 }
 
+/** always: from installation; session: only while the Mac app reports an open session. */
+export type RecordingMode = 'always' | 'session';
+
 export interface RecorderSettings {
   enabled: boolean;
   recordBodies: boolean;
   bufferMs: number;
+  mode: RecordingMode;
+  recordConsole: boolean;
+  recordNetwork: boolean;
+}
+
+/** What is recorded right now, derived from the settings and the session state. */
+export interface RecordingState {
+  console: boolean;
+  network: boolean;
+  bodies: boolean;
 }

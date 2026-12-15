@@ -42,7 +42,7 @@ ls ~/Downloads/screenshot-note-dev       # capture-*.json and capture-*.har
 - The content script runs only in the top frame. Console and fetch/XHR of iframes are not recorded.
 - Requests answered by the page's service worker have no webRequest headers. They appear in the HAR only from the page recorder (`_source: "page"`).
 - The MAIN world recorder and the content script exchange a `MessageChannel` at `document_start`, before page scripts run, so a page cannot forge entries or read settings. Tabs that were open before recording was switched on get the recorder later, and there the page can see the handshake. It can then forge only its own entries; entries are validated and size-limited.
-- The page recorder (patched `fetch`, XHR and `console`) is present only while recording is on. After switching off, it stays in already loaded pages until reload, but sends nothing.
+- The page recorder (patched `fetch`, XHR and `console`) is present only while console or network is recorded (in session mode only while a session is open). After switching off, it stays in already loaded pages until reload, but sends nothing.
 - Console output logged before the content script loads (very early inline scripts) can be lost.
 
 ## License

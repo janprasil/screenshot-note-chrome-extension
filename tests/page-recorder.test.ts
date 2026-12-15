@@ -14,11 +14,11 @@ test('content script hands the channel to the MAIN script and sends config throu
   const content = await loadContent({ enabled: true, recordBodies: true, bufferMs: 300_000 });
   await until(() => content.config.length > 0);
   assert.deepEqual((await content.status()).connected, true);
-  assert.deepEqual(content.config.at(-1), { type: 'config', enabled: true, recordBodies: true });
+  assert.deepEqual(content.config.at(-1), { type: 'config', enabled: true, console: true, network: true, recordBodies: true });
 
   await content.local.set({ settings: { enabled: false, recordBodies: true, bufferMs: 300_000 } });
   await until(() => content.config.at(-1)?.enabled === false);
-  assert.deepEqual(content.config.at(-1), { type: 'config', enabled: false, recordBodies: true });
+  assert.deepEqual(content.config.at(-1), { type: 'config', enabled: false, console: false, network: false, recordBodies: false });
 });
 
 test('handshake survives READY and HELLO crossing in flight', async () => {

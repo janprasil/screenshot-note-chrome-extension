@@ -1,10 +1,10 @@
 // Isolated-world content script: buffers page events and answers collect requests.
-import { DEFAULT_SETTINGS } from './lib/defaults.ts';
+import { DEFAULT_SETTINGS, OFF, readSettings, recordingState } from './lib/defaults.ts';
 import { collectElements, pageGeometry } from './lib/elements.ts';
 import { CHANNEL_ACK, CHANNEL_HELLO, CHANNEL_READY, isChannelMessage, type ChannelConfig } from './lib/page-channel.ts';
 import { MAX_BUFFER_CHARS, entrySize, sanitizePageEntry } from './lib/page-entry.ts';
 import { RingBuffer } from './lib/ring-buffer.ts';
-import type { PageEntry, PageInfo, RecorderSettings } from './lib/types.ts';
+import type { PageEntry, PageInfo, RecordingState } from './lib/types.ts';
 
 export interface CollectRequest {
   type: 'collect';
@@ -40,7 +40,8 @@ globalThis.addEventListener?.('pageshow', (event) => {
 });
 
 const buffer = new RingBuffer<PageEntry>(2_000, DEFAULT_SETTINGS.bufferMs, MAX_BUFFER_CHARS, entrySize);
-let settings: RecorderSettings = DEFAULT_SETTINGS;
+// Nothing is kept until settings load.
+let state: RecordingState = OFF;
 
 let port: MessagePort | undefined;
 // The MAIN script confirmed the port; no further handshake is accepted.
@@ -50,10 +51,10 @@ let pending: MessagePort[] = [];
 const MAX_PENDING = 4;
 
 function onEntry(data: unknown): void {
-  if (!settings.enabled || typeof data !== 'string' || data.length > MAX_EVENT_CHARS) return;
+  if (!(state.console || state.network) || typeof data !== 'string' || data.length > MAX_EVENT_CHARS) return;
   try {
     const entry = sanitizePageEntry(JSON.parse(data));
-    if (entry) buffer.push(settings.recordBodies ? entry : withoutBodies(entry));
+    if (entry && recorded(entry)) buffer.push(state.bodies ? entry : withoutBodies(entry));
   } catch {
     // Ignore garbage.
   }
@@ -80,7 +81,7 @@ function connect(): void {
 }
 
 function sendConfig(): void {
-  const config: ChannelConfig = { type: 'config', enabled: settings.enabled, recordBodies: settings.recordBodies };
+  const config: ChannelConfig = { type: 'config', enabled: state.console || state.network, console: state.console, network: state.network, recordBodies: state.bodies };
   if (connected) port?.postMessage(config);
 }
 
@@ -89,11 +90,19 @@ window.addEventListener('message', (event) => {
 });
 connect();
 
-function applySettings(next: RecorderSettings): void {
-  settings = { ...DEFAULT_SETTINGS, ...next };
+/** Page fetch/XHR entries belong to network, console messages and errors to console. */
+function recorded(entry: PageEntry): boolean {
+  return entry.kind === 'request' ? state.network : state.console;
+}
+
+let stored: { settings?: unknown; sessionActive?: unknown } = {};
+
+function applyState(): void {
+  const settings = readSettings(stored.settings);
+  state = recordingState(settings, stored.sessionActive === true);
   buffer.setMaxAge(settings.bufferMs);
-  if (!settings.enabled) buffer.clear();
-  if (!settings.recordBodies) buffer.replace(buffer.toArray().map(withoutBodies));
+  // A source that is no longer recorded is dropped, not only left out of the bundle.
+  buffer.replace(buffer.toArray().filter(recorded).map((entry) => (state.bodies ? entry : withoutBodies(entry))));
   sendConfig();
 }
 
@@ -104,9 +113,15 @@ function withoutBodies(entry: PageEntry): PageEntry {
   return rest;
 }
 
-chrome.storage.local.get('settings').then(({ settings: stored }) => applySettings(stored ?? DEFAULT_SETTINGS));
+Promise.all([chrome.storage.local.get('settings'), chrome.storage.local.get('sessionActive')]).then(([a, b]) => {
+  stored = { ...a, ...b, ...stored };
+  applyState();
+});
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.settings) applySettings(changes.settings.newValue ?? DEFAULT_SETTINGS);
+  if (area !== 'local' || (!changes.settings && !changes.sessionActive)) return;
+  if (changes.settings) stored.settings = changes.settings.newValue;
+  if (changes.sessionActive) stored.sessionActive = changes.sessionActive.newValue;
+  applyState();
 });
 
 // The DOM belongs to the page; an element map error must not break collect.

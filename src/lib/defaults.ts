@@ -1,4 +1,4 @@
-import type { CapturePolicy, RecorderSettings } from './types.ts';
+import type { CapturePolicy, RecorderSettings, RecordingState } from './types.ts';
 
 export const PROTOCOL_VERSION = 1;
 export const NATIVE_HOST = 'cz.janprasil.screenshotnote.bridge';
@@ -7,7 +7,40 @@ export const DEFAULT_SETTINGS: RecorderSettings = {
   enabled: true,
   recordBodies: false,
   bufferMs: 5 * 60_000,
+  mode: 'always',
+  recordConsole: true,
+  recordNetwork: true,
 };
+
+/** Stored settings over the defaults; values of a wrong type fall back to the default. */
+export function readSettings(stored: unknown): RecorderSettings {
+  const raw = (stored && typeof stored === 'object' ? stored : {}) as Record<string, unknown>;
+  const flag = (name: 'enabled' | 'recordBodies' | 'recordConsole' | 'recordNetwork') => (typeof raw[name] === 'boolean' ? (raw[name] as boolean) : DEFAULT_SETTINGS[name]);
+  return {
+    enabled: flag('enabled'),
+    recordBodies: flag('recordBodies'),
+    recordConsole: flag('recordConsole'),
+    recordNetwork: flag('recordNetwork'),
+    bufferMs: typeof raw.bufferMs === 'number' && Number.isFinite(raw.bufferMs) && raw.bufferMs > 0 ? raw.bufferMs : DEFAULT_SETTINGS.bufferMs,
+    mode: raw.mode === 'session' ? 'session' : 'always',
+  };
+}
+
+/**
+ * Session mode records only while the host reports an open session.
+ * A host that never sends session messages therefore means no recording, never recording all the time.
+ * Page fetch/XHR entries count as network.
+ */
+export function recordingState(settings: RecorderSettings, sessionActive: boolean): RecordingState {
+  const active = settings.enabled && (settings.mode === 'always' || sessionActive);
+  const network = active && settings.recordNetwork;
+  return { console: active && settings.recordConsole, network, bodies: network && settings.recordBodies };
+}
+
+export const OFF: RecordingState = { console: false, network: false, bodies: false };
+
+/** Most session IDs the host may hold open at once. */
+export const MAX_SESSIONS = 32;
 
 export const COOKIE_HEADERS = ['cookie', 'set-cookie'];
 
@@ -49,15 +82,16 @@ const MAX_LIST = 200;
 
 /**
  * Policy from the host may only add redaction, never remove it.
- * Fields with a wrong type are ignored; bodies leave only while body recording is on.
+ * Fields with a wrong type are ignored; console, network and bodies leave only while they are recorded.
  */
-export function normalizePolicy(input: unknown, settings: RecorderSettings): CapturePolicy {
+export function normalizePolicy(input: unknown, state: RecordingState): CapturePolicy {
   const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const flag = (name: keyof CapturePolicy) => (typeof raw[name] === 'boolean' ? (raw[name] as boolean) : (DEFAULT_POLICY[name] as boolean));
   return {
-    includeConsole: flag('includeConsole'),
-    includeNetwork: flag('includeNetwork'),
-    includeBodies: settings.recordBodies === true && raw.includeBodies === true,
+    // A source switched off in the popup is never sent, whatever the host asks for.
+    includeConsole: state.console && flag('includeConsole'),
+    includeNetwork: state.network && flag('includeNetwork'),
+    includeBodies: state.bodies && raw.includeBodies === true,
     includeElements: flag('includeElements'),
     includeElementText: flag('includeElementText'),
     redactCookies: true,

@@ -5,6 +5,8 @@ This document describes what the extension records, where it keeps it and how it
 ## What is recorded and where it lives
 
 - Recording is on by default from installation, in all tabs except incognito. The popup shows a notice about this until the user confirms it. One switch in the popup turns recording off in all tabs; access can be limited per site in Chrome (Site access).
+- Mode "Only during a session" (optional, not the default): recording starts when the Mac app reports an open session (first screenshot of a new session) and stops when the app reports it saved or discarded, when the app quits or the connection to it is lost. Everything recorded is deleted when the last session ends. Console and requests from before the first screenshot are therefore missing. A Mac app that does not report sessions means no recording in this mode, never recording all the time.
+- Separate switches for console (console messages and errors) and network (webRequest records and the page's fetch/XHR records). A source that is switched off is not recorded at all, and switching it off deletes what was already recorded. The host cannot ask for a source that is switched off.
 - Console messages, errors and fetch/XHR records live in the memory of the tab's content script. They are discarded on navigation.
 - webRequest records (URLs, headers including cookies, status codes, timing) live in the service worker and in `chrome.storage.session`. Session storage is in memory: it survives a worker restart but not a browser restart. Nothing is written to disk.
 - The buffer is limited by time (5 minutes by default), by count (2000 page entries, 500 requests per tab) and by size (page entries at most 8 Mi characters of JSON, webRequest records at most 4 Mi characters per tab). Closing the tab deletes it.
@@ -13,7 +15,7 @@ This document describes what the extension records, where it keeps it and how it
 - webRequest sees requests from all frames of the tab, including cross-origin iframes (for example payment widgets).
 - A capture exports only webRequest records of the current page: requests that started before its document request and redirects (earlier pages in the same tab) are left out; after a restore from the back/forward cache, requests before the restore. Without an answer from the page (no content script) the whole window is exported.
 - Switching bodies off deletes all stored bodies immediately.
-- Switching recording off deletes all buffers immediately.
+- Switching recording off, or the end of the last session in session mode, deletes all buffers immediately.
 - Entries older than the configured window are pruned on the next entry in the tab and, from session storage, when the service worker wakes up. An idle tab keeps them in memory until the worker is suspended.
 - The extension cannot run in incognito windows (`"incognito": "not_allowed"`), and incognito tabs are never exported.
 
@@ -40,4 +42,4 @@ The extension sends the bundle only to the local native host. What happens next 
 
 ## Permissions
 
-`<all_urls>`, `webRequest`, `scripting`, `storage`, `nativeMessaging`. Broad host access is needed to record on any site the user is debugging. `tabs` is not needed, because `<all_urls>` already gives the URL and title of tabs. `scripting` registers the MAIN world recorder only while recording is on and adds it to tabs that were already open when recording was switched on. Justifications for the Chrome Web Store are in [STORE.md](STORE.md).
+`<all_urls>`, `webRequest`, `scripting`, `storage`, `nativeMessaging`. Broad host access is needed to record on any site the user is debugging. `tabs` is not needed, because `<all_urls>` already gives the URL and title of tabs. `scripting` registers the MAIN world recorder only while console or network is recorded and adds it to tabs that were already open when recording was switched on. Justifications for the Chrome Web Store are in [STORE.md](STORE.md).

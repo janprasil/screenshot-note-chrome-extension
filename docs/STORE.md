@@ -20,13 +20,13 @@ Attach the browser context (console messages, network requests and a map of visi
 - **webRequest**: Records request metadata (URL, method, status, timing, headers) of each tab into a short in-memory buffer. Header values of cookies and authorization headers are redacted before export. Requests are only observed, never blocked or modified.
 - **scripting**: Registers the page recorder (console and fetch/XHR) while recording is switched on (the default), and adds it to already open tabs when the user switches recording on.
 - **nativeMessaging**: Sends the redacted context to the locally installed Screenshot Note Mac app when the user takes a screenshot. The extension talks only to its own native host.
-- **storage**: Stores the user's settings (recording on/off, body recording, buffer length) and keeps the network buffer in session storage (memory only) across service worker restarts.
+- **storage**: Stores the user's settings (recording on/off, body recording, buffer length) and whether the first-run notice was confirmed, and keeps the network buffer in session storage (memory only) across service worker restarts.
 
 Remote code: none. All code is bundled in the package.
 
 ## Privacy practices (Dashboard)
 
-Data collected: Web history (URLs of requests on the current tab), Website content (console messages, optional request/response bodies, texts of visible page elements), Authentication information (cookie names and header names; values are redacted).
+Data collected: Web history (URLs of requests in all tabs except incognito), Website content (console messages, optional request/response bodies, texts of visible page elements), Authentication information (cookie names and header names; values are redacted).
 
 Certify: data is not sold, not used for purposes unrelated to the single purpose, not used for creditworthiness or lending.
 

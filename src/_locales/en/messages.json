@@ -10,5 +10,7 @@
   "reconnect": { "message": "Reconnect" },
   "export": { "message": "Download context of this tab" },
   "exportHint": { "message": "Cookies, auth headers and known token fields are redacted in the download." },
-  "exportFailed": { "message": "Export failed" }
+  "exportFailed": { "message": "Export failed" },
+  "disclosure": { "message": "This extension records console messages and network requests in all tabs except incognito, from installation. The data stays in browser memory for the time set below and leaves it only when you take a screenshot in Screenshot Note or download it here. Untick \"Record console and network\" to stop recording." },
+  "disclosureOk": { "message": "OK" }
 }

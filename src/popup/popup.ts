@@ -13,6 +13,9 @@ async function load(): Promise<void> {
   $<HTMLInputElement>('enabled').checked = settings.enabled;
   $<HTMLInputElement>('recordBodies').checked = settings.recordBodies;
   $<HTMLSelectElement>('bufferMs').value = String(settings.bufferMs);
+  // The notice about default recording (Chrome Web Store prominent disclosure) stays until the user confirms it.
+  const { disclosureSeen } = await chrome.storage.local.get('disclosureSeen');
+  $('disclosure').hidden = disclosureSeen === true;
   await refreshStatus();
 }
 
@@ -55,6 +58,10 @@ function download(name: string, data: unknown): void {
 }
 
 for (const id of ['enabled', 'recordBodies', 'bufferMs']) $(id).addEventListener('change', () => void save());
+$('disclosureOk').addEventListener('click', async () => {
+  await chrome.storage.local.set({ disclosureSeen: true });
+  $('disclosure').hidden = true;
+});
 $('export').addEventListener('click', () => void exportBundle().catch((error) => showError(String(error))));
 $('reconnect').addEventListener('click', async () => {
   await chrome.runtime.sendMessage({ type: 'reconnect' });

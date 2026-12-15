@@ -86,3 +86,14 @@ button.secondary {
   color: var(--off);
   margin: 8px 0 0;
 }
+
+.notice {
+  margin: 0 0 12px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.notice p {
+  margin: 0 0 8px;
+}

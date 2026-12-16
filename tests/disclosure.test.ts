@@ -26,6 +26,7 @@ test('a fresh install records nothing until the notice is confirmed, then starts
   assert.equal(bg.session.data['net:1'], undefined, 'no network entry before consent');
   const refused = await bg.request({ type: 'capture.request', id: 'a' });
   assert.equal(refused.code, 'disabled');
+  assert.match(refused.message, /Confirm the notice/);
 
   await bg.local.set({ disclosureSeen: true });
   await tick();
@@ -36,12 +37,16 @@ test('a fresh install records nothing until the notice is confirmed, then starts
   assert.equal((bg.session.data['net:1'] as unknown as any[]).length, 1);
 });
 
-test('installation opens the notice in a tab only when it was not confirmed', async () => {
+test('install and update open the notice in a tab only when it was not confirmed', async () => {
   const fresh = await loadBackground({ settings: app, disclosureSeen: false });
   fresh.chrome.runtime.onInstalled.fire({ reason: 'install' });
-  fresh.chrome.runtime.onInstalled.fire({ reason: 'update' });
+  fresh.chrome.runtime.onInstalled.fire({ reason: 'chrome_update' });
   await tick();
   assert.deepEqual(fresh.chrome.tabs.created, [{ url: 'chrome-extension://ext/popup.html?welcome=1' }]);
+  // An update from a version without the gate stops recording, so it asks as well.
+  fresh.chrome.runtime.onInstalled.fire({ reason: 'update' });
+  await tick();
+  assert.equal(fresh.chrome.tabs.created.length, 2);
 
   const seen = await loadBackground({ settings: app });
   seen.chrome.runtime.onInstalled.fire({ reason: 'install' });

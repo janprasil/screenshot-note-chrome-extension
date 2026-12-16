@@ -1,6 +1,6 @@
 // Service worker: records webRequest traffic per tab and serves capture requests from the Mac app.
 import { MAX_BUNDLE_BYTES, buildFittingBundle } from './lib/capture.ts';
-import { DEFAULT_SETTINGS, MAX_SESSION_ID_CHARS, MAX_SESSIONS, NATIVE_HOST, OFF, WINDOW_TOLERANCE, effectiveSettings, isRecording, normalizePolicy, readSettings, recordingState } from './lib/defaults.ts';
+import { DEFAULT_SETTINGS, MAX_SESSION_ID_CHARS, MAX_SESSIONS, NATIVE_HOST, OFF, WINDOW_TOLERANCE, effectiveSettings, isRecording, normalizePolicy, recordingState } from './lib/defaults.ts';
 import { captureError, captureResult, extensionHello, hostCompatible, parseHostMessage, pong, protocolMismatch, protocolUpdate, type CaptureErrorCode, type ExtensionToHost } from './lib/messages.ts';
 import type { HostState } from './lib/types.ts';
 import { BODY_TRUNCATED } from './lib/redact.ts';
@@ -66,6 +66,8 @@ const ready = (async () => {
   const allowed = settingsAllow();
   if (!allowed.bodies) clearBodies();
   if (!allowed.network) dropNetwork();
+  // A page recorder left registered by an older version would patch new pages until the first hello.
+  if (!isRecording(allowed)) void syncPageRecorder(false);
 })();
 
 chrome.storage.onChanged.addListener((changes, area) => {
@@ -459,7 +461,10 @@ function parseTarget(input: unknown): CaptureTarget | undefined {
 
 async function capture(policyInput: unknown, target?: unknown): Promise<CaptureBundle> {
   await ready;
-  if (!isRecording(state)) throw new CaptureError('disabled', 'Recording is turned off in the extension.');
+  if (!isRecording(state)) {
+    // Before the first-run notice is confirmed the user must confirm it, not look for a switch.
+    throw new CaptureError('disabled', disclosureSeen === true ? 'Recording is turned off in the extension.' : 'Confirm the notice in the extension window to start recording.');
+  }
   const policy = normalizePolicy(policyInput, state);
   const tab = await findTab(target);
   if (tab?.id === undefined) throw new CaptureError('no-tab', 'No browser tab found.');
@@ -620,7 +625,8 @@ chrome.runtime.onStartup.addListener(connect);
 chrome.runtime.onInstalled.addListener(connect);
 // Prominent disclosure: a new install opens the notice in a tab; nothing is recorded until the user confirms it.
 chrome.runtime.onInstalled.addListener((details) => {
-  if (details?.reason !== 'install') return;
+  // An update from a version without the gate asks too: recording stopped until the notice is confirmed.
+  if (details?.reason !== 'install' && details?.reason !== 'update') return;
   void chrome.storage.local.get('disclosureSeen').then(({ disclosureSeen }) => {
     if (disclosureSeen !== true) void chrome.tabs.create({ url: chrome.runtime.getURL('popup.html?welcome=1') });
   });

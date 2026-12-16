@@ -23,7 +23,7 @@ npm run watch      # rebuild on change
 npm run package:store  # zip for the Chrome Web Store, without the dev `key`
 ```
 
-Load the build via `chrome://extensions` → Developer mode → Load unpacked. Each Mac app environment registers its own native host and allows only its own extension ID, so each has its own build: `npm run build` → `dist/` (production app), `npm run build:staging` → `dist-staging/` (Screenshot Note (Staging)), `npm run build:local` → `dist-local/` (Screenshot Note (Local)). Staging and local builds carry their own key, ID and name suffix, so all three can be loaded side by side; the environments are listed in `scripts/environments.mjs`. `npm run package:store` always packs `dist/`. The extension records only while a host reports a running app, so without the Mac app use the dev host below.
+Load the build via `chrome://extensions` → Developer mode → Load unpacked. Each Mac app environment registers its own native host and allows only its own extension ID, so each has its own build: `npm run build` → `dist/` (production app), `npm run build:staging` → `dist-staging/` (Screenshot Note (Staging)), `npm run build:local` → `dist-local/` (Screenshot Note (Local)). Staging and local builds carry their own key, ID and name suffix, so all three can be loaded side by side; the environments are listed in `scripts/environments.mjs`. `npm run package:store` always packs `dist/`. The extension records only after you confirm the notice it opens in a tab after loading, and only while a host reports a running app, so without the Mac app use the dev host below.
 
 ### End-to-end without the Mac app
 

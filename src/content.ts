@@ -1,5 +1,5 @@
 // Isolated-world content script: buffers page events and answers collect requests.
-import { DEFAULT_SETTINGS, NO_HOST, OFF, effectiveSettings, isRecording, readSettings, recordingState } from './lib/defaults.ts';
+import { DEFAULT_SETTINGS, NO_HOST, OFF, effectiveSettings, isRecording, recordingState } from './lib/defaults.ts';
 import { collectElements, pageGeometry } from './lib/elements.ts';
 import { CHANNEL_ACK, CHANNEL_HELLO, CHANNEL_READY, isChannelMessage, isNetworkEntry, type ChannelConfig } from './lib/page-channel.ts';
 import { MAX_BUFFER_CHARS, entrySize, sanitizePageEntry } from './lib/page-entry.ts';

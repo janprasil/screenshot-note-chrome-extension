@@ -30,8 +30,11 @@ Screenshot Note.app ── attaches the context to the screenshot
   - Arc: `~/Library/Application Support/Arc/User Data/NativeMessagingHosts/`
   - Chromium: `~/Library/Application Support/Chromium/NativeMessagingHosts/`
   - It writes only where the browser's Application Support directory exists.
-- `allowed_origins` contains only the extension ID below.
-- Extension ID: `ncpmdpnmhemklklkakeonmkhoclfngjk`, shared by the Chrome Web Store and development builds (`key` in `src/manifest.json` is the Store's public key).
+- `allowed_origins` contains only the extension ID of the matching environment:
+  - production (`cz.janprasil.screenshotnote.bridge`): `ncpmdpnmhemklklkakeonmkhoclfngjk`, shared by the Chrome Web Store and the `dist/` build (`key` in `src/manifest.json` is the Store's public key);
+  - staging (`cz.janprasil.screenshotnote.staging.bridge`): `ilnmfmmadipjopokdokijlfmopeghman`, the `dist-staging/` build;
+  - local (`cz.janprasil.screenshotnote.local.bridge`): `bihagocnkaofmhdkjhmdjflddhkkholb`, the `dist-local/` build.
+- The keys and IDs are in `scripts/environments.mjs`; a change there needs the same change in the Mac app (`NativeHostRegistration.allowedOrigins`).
 - `path` points to `Screenshot Note.app/Contents/MacOS/screenshot-note-bridge`. The manifest is rewritten when the app moves.
 - `dev-host/` provides a host for development (see README).
 

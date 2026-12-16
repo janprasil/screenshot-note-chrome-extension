@@ -176,3 +176,21 @@ test('a capture reply goes only to the connection that asked; reconnect starts u
   await tick();
   assert(!bg.sent.slice(before).some((m: any) => m.type === 'pong'), 'no pong before the new hello');
 });
+
+test('window bounds match within 8 points on each edge, 9 points is another window (Mac BridgeContractTests)', async () => {
+  assert.equal(WINDOW_TOLERANCE, 8);
+  const target = { id: 1, focused: false, left: 100, top: 50, width: 1200, height: 800,
+    tabs: [{ id: 10, windowId: 1, active: true, url: 'https://target.example.com/', title: 'Target' }] };
+  // Fallback without a bounds match: the focused window, so a miss is visible as a different page.
+  const other = { id: 2, focused: true, left: 2000, top: 0, width: 800, height: 600,
+    tabs: [{ id: 20, windowId: 2, active: true, url: 'https://other.example.com/', title: 'Other' }] };
+  const bg = await loadBackground({ settings: { console: true, network: true, bodies: false }, windows: [target, other] });
+  const base = { x: 100, y: 50, width: 1200, height: 800 };
+  let id = 0;
+  const pageFor = async (bounds: typeof base) =>
+    (await bg.request({ type: 'capture.request', id: String(++id), target: { windowBounds: bounds } })).bundle.page.url;
+  for (const key of ['x', 'y', 'width', 'height'] as const) for (const sign of [1, -1]) {
+    assert.equal(await pageFor({ ...base, [key]: base[key] + sign * 8 }), 'https://target.example.com/', `${key} ${sign * 8}`);
+    assert.equal(await pageFor({ ...base, [key]: base[key] + sign * 9 }), 'https://other.example.com/', `${key} ${sign * 9}`);
+  }
+});

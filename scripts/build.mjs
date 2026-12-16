@@ -1,25 +1,21 @@
-// Bundles the extension into dist/ ready for "Load unpacked".
+// Bundles the extension ready for "Load unpacked": production into dist/, staging into dist-staging/, local into dist-local/.
 import { build, context } from 'esbuild';
-import { cp, mkdir, rm } from 'node:fs/promises';
+import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { ENVIRONMENTS } from './environments.mjs';
 
 const watch = process.argv.includes('--watch');
-const out = 'dist';
+
+// Own variable, so SCREENSHOT_NOTE_ENV exported for the Mac build does not change a plain npm run build.
+const environment = process.env.SN_EXTENSION_ENV ?? 'production';
+if (!Object.hasOwn(ENVIRONMENTS, environment)) throw new Error(`SN_EXTENSION_ENV must be production, staging or local, not ${environment}`);
+const env = ENVIRONMENTS[environment];
+const out = env.out;
+console.log(`${environment}: ${out}/, native host ${env.host}, extension ID ${env.id}`);
 
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 
-// Each Mac app environment registers its own native host; staging and local builds of the extension talk to theirs.
-const HOSTS = {
-  production: 'cz.janprasil.screenshotnote.bridge',
-  staging: 'cz.janprasil.screenshotnote.staging.bridge',
-  local: 'cz.janprasil.screenshotnote.local.bridge',
-};
-// Own variable, so SCREENSHOT_NOTE_ENV exported for the Mac build does not change a plain npm run build.
-const environment = process.env.SN_EXTENSION_ENV ?? 'production';
-if (!(environment in HOSTS)) throw new Error(`SN_EXTENSION_ENV must be production, staging or local, not ${environment}`);
-console.log(`Native host: ${HOSTS[environment]} (${environment})`);
-
-const common = { bundle: true, target: 'chrome116', sourcemap: watch ? 'inline' : false, logLevel: 'info', define: { __SN_NATIVE_HOST__: JSON.stringify(HOSTS[environment]) } };
+const common = { bundle: true, target: 'chrome116', sourcemap: watch ? 'inline' : false, logLevel: 'info', define: { __SN_NATIVE_HOST__: JSON.stringify(env.host) } };
 const configs = [
   { ...common, entryPoints: ['src/background.ts'], outfile: `${out}/background.js`, format: 'esm' },
   { ...common, entryPoints: ['src/popup/popup.ts'], outfile: `${out}/popup.js`, format: 'esm' },
@@ -28,8 +24,19 @@ const configs = [
   { ...common, entryPoints: ['src/content.ts'], outfile: `${out}/content.js`, format: 'iife' },
 ];
 
-await cp('src/manifest.json', `${out}/manifest.json`);
+const manifest = JSON.parse(await readFile('src/manifest.json', 'utf8'));
+if (env.key) manifest.key = env.key;
+await writeFile(`${out}/manifest.json`, `${JSON.stringify(manifest, null, 2)}\n`);
 await cp('src/_locales', `${out}/_locales`, { recursive: true });
+// The suffix tells the builds apart in chrome://extensions and the toolbar.
+if (env.suffix) {
+  for (const locale of await readdir(`${out}/_locales`)) {
+    const file = `${out}/_locales/${locale}/messages.json`;
+    const messages = JSON.parse(await readFile(file, 'utf8'));
+    messages.name.message += env.suffix;
+    await writeFile(file, `${JSON.stringify(messages, null, 2)}\n`);
+  }
+}
 await cp('src/icons', `${out}/icons`, { recursive: true });
 await cp('src/popup/popup.html', `${out}/popup.html`);
 await cp('src/popup/popup.css', `${out}/popup.css`);

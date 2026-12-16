@@ -24,6 +24,6 @@
   "updateApp": { "message": "The extension is newer than the Screenshot Note app. Update the app." },
   "appMissing": { "message": "The extension needs the Screenshot Note app for Mac with browser context switched on." },
   "downloadApp": { "message": "Download Screenshot Note for Mac" },
-  "disclosure": { "message": "While the Screenshot Note app runs, this extension records console messages and network requests in all tabs except incognito. The data stays in browser memory for the time set below and leaves it only when you take a screenshot in Screenshot Note or download it here. Under \"Record\" you can limit recording to sessions or switch it off, and below you can switch off console or network separately." },
-  "disclosureOk": { "message": "OK" }
+  "disclosure": { "message": "Screenshot Note Context records nothing until you confirm this notice. After that, while the Screenshot Note app runs, it records console messages and network requests in all tabs except incognito. The data stays in browser memory for the time set below and leaves it only when you take a screenshot in Screenshot Note or download it here. Under \"Record\" you can limit recording to sessions or switch it off, and below you can switch off console or network separately." },
+  "disclosureOk": { "message": "I understand, start recording" }
 }

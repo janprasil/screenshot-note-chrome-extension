@@ -24,6 +24,6 @@
   "updateApp": { "message": "Rozšíření je novější než aplikace Screenshot Note. Aktualizujte aplikaci." },
   "appMissing": { "message": "Rozšíření potřebuje aplikaci Screenshot Note pro Mac se zapnutým kontextem z prohlížeče." },
   "downloadApp": { "message": "Stáhnout Screenshot Note pro Mac" },
-  "disclosure": { "message": "Když běží aplikace Screenshot Note, rozšíření nahrává zprávy konzole a síťové požadavky ve všech záložkách kromě anonymních. Data zůstávají v paměti prohlížeče po dobu nastavenou níže a opustí ji, jen když pořídíte snímek ve Screenshot Note nebo je tady stáhnete. V nabídce „Nahrávat“ můžete nahrávání omezit na dobu relace nebo ho vypnout, níže zvlášť vypnout konzoli nebo síť." },
-  "disclosureOk": { "message": "Rozumím" }
+  "disclosure": { "message": "Rozšíření Screenshot Note Context nic nenahrává, dokud toto upozornění nepotvrdíte. Potom, když běží aplikace Screenshot Note, nahrává zprávy konzole a síťové požadavky ve všech záložkách kromě anonymních. Data zůstávají v paměti prohlížeče po dobu nastavenou níže a opustí ji, jen když pořídíte snímek ve Screenshot Note nebo je tady stáhnete. V nabídce „Nahrávat“ můžete nahrávání omezit na dobu relace nebo ho vypnout, níže zvlášť vypnout konzoli nebo síť." },
+  "disclosureOk": { "message": "Rozumím, nahrávat" }
 }

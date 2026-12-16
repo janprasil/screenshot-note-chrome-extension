@@ -93,6 +93,9 @@ for (const id of ['mode', 'recordConsole', 'recordNetwork', 'recordBodies', 'buf
 $('disclosureOk').addEventListener('click', async () => {
   await chrome.storage.local.set({ disclosureSeen: true });
   $('disclosure').hidden = true;
+  // The tab opened after installation has done its job.
+  if (new URLSearchParams(location.search).has('welcome')) window.close();
+  else await refreshStatus();
 });
 $('export').addEventListener('click', () => void exportBundle().catch((error) => showError(String(error))));
 $('reconnect').addEventListener('click', async () => {

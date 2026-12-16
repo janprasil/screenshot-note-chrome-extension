@@ -25,9 +25,10 @@ class FakeArea {
     this.onChanged = onChanged;
     this.name = name;
   }
-  async get(key: string | null): Promise<Record<string, unknown>> {
+  async get(key: string | string[] | null): Promise<Record<string, unknown>> {
     if (key === null) return structuredClone(this.data);
-    return key in this.data ? { [key]: structuredClone(this.data[key]) } : {};
+    const keys = Array.isArray(key) ? key : [key];
+    return Object.fromEntries(keys.filter((name) => name in this.data).map((name) => [name, structuredClone(this.data[name])]));
   }
   async set(items: Record<string, unknown>): Promise<void> {
     for (const [key, value] of Object.entries(items)) {
@@ -76,6 +77,8 @@ export interface FakeChromeOptions {
   hostHello?: Record<string, unknown> | false;
   // Host state a previous worker left in local storage.
   host?: Record<string, unknown>;
+  // The user confirmed the first-run notice; true by default, false for a fresh install.
+  disclosureSeen?: boolean;
 }
 
 export const RUNNING_APP = { type: 'hello', protocol: 1, app: { version: '4.8.0', running: true }, features: ['session'] };
@@ -86,6 +89,7 @@ export function installFakeChrome(options: FakeChromeOptions = {}) {
   const session = new FakeArea();
   if (options.settings) local.data.settings = options.settings;
   if (options.host) local.data.host = options.host;
+  if (options.disclosureSeen !== false) local.data.disclosureSeen = true;
   if (options.session) session.data = structuredClone(options.session);
   const windows = options.windows ?? [
     { id: 1, focused: true, left: 0, top: 0, width: 1200, height: 800, tabs: [{ id: 1, windowId: 1, active: true, url: 'https://app.example.com/', title: 'App' }] },
@@ -119,6 +123,11 @@ export function installFakeChrome(options: FakeChromeOptions = {}) {
       sendMessage: async (tabId: number, message: any) => (message?.type === 'recorder-status' ? options.recorderStatus?.(tabId) : options.collect?.(tabId)),
       query: async () => structuredClone(allTabs()),
       onRemoved: new FakeEvent(),
+      created: [] as any[],
+      async create(properties: any) {
+        this.created.push(properties);
+        return { id: 99, ...properties };
+      },
     },
     scripting: {
       registered: [] as any[],
@@ -204,8 +213,8 @@ class FakeMessageChannel {
 }
 
 /** Loads content.ts with a minimal document and window. */
-export async function loadContent(settings: Record<string, unknown> = { recordBodies: false, bufferMs: 300_000 }, options: { mainFirst?: boolean; host?: Record<string, unknown> } = {}) {
-  const fake = installFakeChrome({ settings });
+export async function loadContent(settings: Record<string, unknown> = { recordBodies: false, bufferMs: 300_000 }, options: { mainFirst?: boolean; host?: Record<string, unknown>; disclosureSeen?: boolean } = {}) {
+  const fake = installFakeChrome({ settings, disclosureSeen: options.disclosureSeen });
   // The background reports the app state through local storage; a running app by default.
   fake.local.data.host = options.host ?? { appRunning: true, sessionActive: false };
   const document = new EventTarget() as EventTarget & { title: string };

@@ -15,6 +15,15 @@ export const DEFAULT_SETTINGS: RecorderSettings = {
   recordNetwork: true,
 };
 
+/**
+ * Settings that apply to recording: until the user confirms the first-run notice (Chrome Web Store prominent
+ * disclosure, `disclosureSeen` in local storage) nothing is recorded, whatever the stored mode.
+ */
+export function effectiveSettings(stored: unknown, disclosureSeen: unknown): RecorderSettings {
+  const settings = readSettings(stored);
+  return disclosureSeen === true ? settings : { ...settings, mode: 'off' };
+}
+
 /** Stored settings over the defaults; values of a wrong type fall back to the default. */
 export function readSettings(stored: unknown): RecorderSettings {
   const raw = (stored && typeof stored === 'object' ? stored : {}) as Record<string, unknown>;

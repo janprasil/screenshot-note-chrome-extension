@@ -28,7 +28,7 @@ Load the build via `chrome://extensions` → Developer mode → Load unpacked. E
 ### End-to-end without the Mac app
 
 ```sh
-./dev-host/install.sh <extension-id>     # ID from chrome://extensions
+./dev-host/install.sh                    # host for dist/; SN_EXTENSION_ENV=staging|local for dist-staging/ or dist-local/, or pass an ID from chrome://extensions
 # Reload the extension, the popup should show "Connected".
 # host.pid exists only while the host runs, so the signal never hits another process.
 kill -USR1 "$(cat ~/Downloads/screenshot-note-dev/host.pid)"

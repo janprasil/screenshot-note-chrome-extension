@@ -6,7 +6,7 @@ Steps 1–3 are done: the item ID is `ncpmdpnmhemklklkakeonmkhoclfngjk`.
 
 1. Create the item in the Developer Dashboard and upload the output of `npm run package:store` (a zip without `key`).
 2. The Store assigns the extension ID. Put its public key (Package → Public key) into `src/manifest.json` as `key`, so the development build has the same ID as the Store build.
-3. The Mac app and `dev-host/install.sh` list only that ID in `allowed_origins`. Remove the old development ID.
+3. The production Mac app and `dev-host/install.sh` (production) list only that ID in `allowed_origins`. Staging and local use their own IDs (`scripts/environments.mjs`).
 4. Privacy policy URL in the Dashboard: https://screenshotnote.com/legal/apps_privacy (article 3 covers the extension; the text is managed in Backoffice).
 5. Fill in Privacy practices as described below.
 

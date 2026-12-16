@@ -9,7 +9,12 @@
       <p data-i18n="disclosure"></p>
       <button id="disclosureOk" data-i18n="disclosureOk"></button>
     </section>
-    <p class="status"><span id="dot" class="dot"></span><span id="status"></span></p>
+    <div class="status">
+      <span id="dot" class="dot"></span><span id="status"></span>
+      <button id="reconnect" class="icon" hidden>
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
     <p class="warning" id="appHint" hidden></p>
     <p class="hint" id="download" hidden><a id="downloadLink" target="_blank" rel="noopener" data-i18n="downloadApp"></a></p>
     <label class="row">
@@ -26,7 +31,7 @@
     <fieldset id="options">
       <label class="row"><input type="checkbox" id="recordConsole" /> <span data-i18n="recordConsole"></span></label>
       <label class="row"><input type="checkbox" id="recordNetwork" /> <span data-i18n="recordNetwork"></span></label>
-      <label class="row nested"><input type="checkbox" id="recordBodies" /> <span data-i18n="recordBodies"></span></label>
+      <label class="row"><input type="checkbox" id="recordBodies" /> <span data-i18n="recordBodies"></span></label>
     </fieldset>
     <label class="row">
       <span data-i18n="buffer"></span>
@@ -38,10 +43,7 @@
       </select>
       <span data-i18n="minutes"></span>
     </label>
-    <div class="actions">
-      <button id="export" data-i18n="export"></button>
-      <button id="reconnect" class="secondary" data-i18n="reconnect"></button>
-    </div>
+    <button id="export" class="export" data-i18n="export"></button>
     <p class="hint" data-i18n="exportHint"></p>
     <p class="error" id="error" hidden></p>
     <script type="module" src="popup.js"></script>

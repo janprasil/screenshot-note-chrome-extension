@@ -52,6 +52,8 @@ async function refreshStatus(): Promise<void> {
   // Chrome reports a missing or foreign host manifest: the app is not installed or browser context is off in it.
   const missing = !status?.connected && /not found|forbidden/i.test(status?.lastError ?? '');
   $('appHint').hidden = running;
+  // Reconnecting makes sense only while the app is not connected.
+  $('reconnect').hidden = running;
   const notices: Record<string, string> = { extension: 'updateExtension', app: 'updateApp' };
   const update = notices[status?.protocolNotice ?? ''];
   $('appHint').textContent = chrome.i18n.getMessage(update ?? (missing ? 'appMissing' : 'appNotRunning'));
@@ -100,5 +102,7 @@ $('reconnect').addEventListener('click', async () => {
   setTimeout(() => void refreshStatus(), 1_000);
 });
 
+$('reconnect').title = chrome.i18n.getMessage('reconnect');
+$('reconnect').setAttribute('aria-label', chrome.i18n.getMessage('reconnect'));
 $<HTMLAnchorElement>('downloadLink').href = DOWNLOAD_URL;
 void load();

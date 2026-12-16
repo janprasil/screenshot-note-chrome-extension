@@ -54,10 +54,32 @@ body {
   margin: 6px 0;
 }
 
-.actions {
-  display: flex;
-  gap: 8px;
+button.export {
+  display: block;
+  width: 100%;
   margin-top: 12px;
+  padding: 8px 10px;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
+}
+
+button.icon {
+  margin-left: auto;
+  display: flex;
+  padding: 4px;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 50%;
+}
+
+button.icon:hover {
+  color: var(--fg);
+  background: var(--border);
+}
+
+button.icon[hidden] {
+  display: none;
 }
 
 button {
@@ -68,12 +90,6 @@ button {
   color: #fff;
   font: inherit;
   cursor: pointer;
-}
-
-button.secondary {
-  background: transparent;
-  color: var(--fg);
-  border: 1px solid var(--border);
 }
 
 .hint {
@@ -106,10 +122,6 @@ fieldset {
 
 fieldset:disabled {
   opacity: 0.5;
-}
-
-.row.nested {
-  padding-left: 22px;
 }
 
 .warning {

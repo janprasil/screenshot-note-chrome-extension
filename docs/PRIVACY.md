@@ -1,6 +1,6 @@
 # Privacy and redaction
 
-This document describes what the extension records, where it keeps it and how it is redacted. The user-facing privacy policy is article 3 of the Screenshot Note app privacy policy at https://screenshotnote.com/legal/apps_privacy (managed in Backoffice).
+This document describes what the extension records, where it keeps it and how it is redacted. The user-facing privacy policy is article 4 of the Screenshot Note app privacy policy at https://screenshotnote.com/legal/apps_privacy (managed in Backoffice).
 
 ## What is recorded and where it lives
 

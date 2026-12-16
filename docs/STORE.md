@@ -7,7 +7,7 @@ Steps 1–3 are done: the item ID is `ncpmdpnmhemklklkakeonmkhoclfngjk`.
 1. Create the item in the Developer Dashboard and upload the output of `npm run package:store` (a zip without `key`).
 2. The Store assigns the extension ID. Put its public key (Package → Public key) into `src/manifest.json` as `key`, so the development build has the same ID as the Store build.
 3. The production Mac app and `dev-host/install.sh` (production) list only that ID in `allowed_origins`. Staging and local use their own IDs (`scripts/environments.mjs`).
-4. Privacy policy URL in the Dashboard: https://screenshotnote.com/legal/apps_privacy (article 3 covers the extension; the text is managed in Backoffice).
+4. Privacy policy URL in the Dashboard: https://screenshotnote.com/legal/apps_privacy (article 4 covers the extension; the text is managed in Backoffice).
 5. Fill in Privacy practices as described below.
 
 ## Listing description: requirements
@@ -32,7 +32,15 @@ Remote code: none. All code is bundled in the package.
 
 ## Privacy practices (Dashboard)
 
-Data collected: Web history (URLs of requests in all tabs except incognito), Website content (console messages, optional request/response bodies, texts of visible page elements), Authentication information (cookie names and header names; values are redacted).
+Data collected (tick each category):
+
+- **Web history**: URLs and titles of pages and requests in all tabs except incognito.
+- **User activity**: network monitoring (request metadata of all tabs except incognito: URL, method, status, timing, headers, server IP).
+- **Website content**: console messages, optional request/response bodies, the map of visible page elements with their texts.
+- **Authentication information**: cookie names and header names; values are redacted.
+- **Personally identifiable information** and **Personal communications**: only incidentally, as part of page content the user captures (names, e-mail addresses or messages shown on the page, in console messages or in request bodies).
+
+Also part of the context, not a separate category: user agent, browser language, window position and size.
 
 Certify: data is not sold, not used for purposes unrelated to the single purpose, not used for creditworthiness or lending.
 
@@ -46,10 +54,10 @@ The popup shows the same notice on first open until the user confirms it (`discl
 
 ## Limited Use
 
-Add to the listing and keep in the privacy policy (apps_privacy art. 3):
+Add to the listing and keep in the privacy policy (apps_privacy art. 4):
 
 > The use of information received from this extension adheres to the Chrome Web Store User Data Policy, including the Limited Use requirements.
 
 ## Privacy policy
 
-The policy is not kept in this repository. The published text is https://screenshotnote.com/legal/apps_privacy, article 3. Technical details for that page are in [PRIVACY.md](PRIVACY.md). Contact: support@performance4.cz.
+The policy is not kept in this repository. The published text is https://screenshotnote.com/legal/apps_privacy, article 4. Technical details for that page are in [PRIVACY.md](PRIVACY.md). Contact: support@performance4.cz.

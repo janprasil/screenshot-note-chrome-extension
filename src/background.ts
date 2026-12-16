@@ -1,6 +1,6 @@
 // Service worker: records webRequest traffic per tab and serves capture requests from the Mac app.
 import { MAX_BUNDLE_BYTES, buildFittingBundle } from './lib/capture.ts';
-import { DEFAULT_SETTINGS, MAX_SESSION_ID_CHARS, MAX_SESSIONS, NATIVE_HOST, OFF, WINDOW_TOLERANCE, isRecording, normalizePolicy, readSettings, recordingState } from './lib/defaults.ts';
+import { DEFAULT_SETTINGS, MAX_SESSION_ID_CHARS, MAX_SESSIONS, NATIVE_HOST, OFF, WINDOW_TOLERANCE, effectiveSettings, isRecording, normalizePolicy, recordingState } from './lib/defaults.ts';
 import { captureError, captureResult, extensionHello, hostCompatible, parseHostMessage, pong, protocolMismatch, protocolUpdate, type CaptureErrorCode, type ExtensionToHost } from './lib/messages.ts';
 import type { HostState } from './lib/types.ts';
 import { BODY_TRUNCATED } from './lib/redact.ts';
@@ -19,6 +19,9 @@ const extensionVersion = chrome.runtime.getManifest().version;
 
 // Nothing is recorded until settings load; the user may have switched recording off.
 let settings: RecorderSettings = { ...DEFAULT_SETTINGS, mode: 'off' };
+// Raw stored values behind `settings`: the user's settings and whether the first-run notice was confirmed.
+let storedSettings: unknown;
+let disclosureSeen: unknown;
 // Sessions the Mac app reported open; they matter only in session mode.
 const sessions = new Set<string>();
 // The app is running (online hello from the bridge); without it nothing is recorded.
@@ -35,8 +38,11 @@ let flushTimer: ReturnType<typeof setTimeout> | undefined;
 // ---------- settings and persistence ----------
 
 const ready = (async () => {
-  const { settings: stored } = await chrome.storage.local.get('settings');
-  settings = readSettings(stored);
+  const stored = await chrome.storage.local.get(['settings', 'disclosureSeen']);
+  // A change that arrived before the first read is newer and wins.
+  if (storedSettings === undefined) storedSettings = stored.settings;
+  if (disclosureSeen === undefined) disclosureSeen = stored.disclosureSeen;
+  settings = effectiveSettings(storedSettings, disclosureSeen);
   // A new worker has not heard from the app yet. After a worker restart the stored host state and the page recorder
   // stay as the previous worker left them, so open tabs keep their buffers; the first hello or disconnect replaces
   // them (hostKnown). Session storage is empty after a browser restart: then the app is not known to run.
@@ -60,11 +66,16 @@ const ready = (async () => {
   const allowed = settingsAllow();
   if (!allowed.bodies) clearBodies();
   if (!allowed.network) dropNetwork();
+  // A page recorder left registered by an older version would patch new pages until the first hello.
+  if (!isRecording(allowed)) void syncPageRecorder(false);
 })();
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== 'local' || !changes.settings) return;
-  settings = readSettings(changes.settings.newValue);
+  if (area !== 'local' || (!changes.settings && !changes.disclosureSeen)) return;
+  // Both keys decide; the one that did not change keeps its last known value.
+  if (changes.settings) storedSettings = changes.settings.newValue;
+  if (changes.disclosureSeen) disclosureSeen = changes.disclosureSeen.newValue;
+  settings = effectiveSettings(storedSettings, disclosureSeen);
   for (const tab of tabs.values()) tab.buffer.setMaxAge(settings.bufferMs);
   applyState();
 });
@@ -450,7 +461,10 @@ function parseTarget(input: unknown): CaptureTarget | undefined {
 
 async function capture(policyInput: unknown, target?: unknown): Promise<CaptureBundle> {
   await ready;
-  if (!isRecording(state)) throw new CaptureError('disabled', 'Recording is turned off in the extension.');
+  if (!isRecording(state)) {
+    // Before the first-run notice is confirmed the user must confirm it, not look for a switch.
+    throw new CaptureError('disabled', disclosureSeen === true ? 'Recording is turned off in the extension.' : 'Confirm the notice in the extension window to start recording.');
+  }
   const policy = normalizePolicy(policyInput, state);
   const tab = await findTab(target);
   if (tab?.id === undefined) throw new CaptureError('no-tab', 'No browser tab found.');
@@ -609,6 +623,14 @@ async function handleHost(input: unknown): Promise<void> {
 
 chrome.runtime.onStartup.addListener(connect);
 chrome.runtime.onInstalled.addListener(connect);
+// Prominent disclosure: a new install opens the notice in a tab; nothing is recorded until the user confirms it.
+chrome.runtime.onInstalled.addListener((details) => {
+  // An update from a version without the gate asks too: recording stopped until the notice is confirmed.
+  if (details?.reason !== 'install' && details?.reason !== 'update') return;
+  void chrome.storage.local.get('disclosureSeen').then(({ disclosureSeen }) => {
+    if (disclosureSeen !== true) void chrome.tabs.create({ url: chrome.runtime.getURL('popup.html?welcome=1') });
+  });
+});
 connect();
 
 // ---------- popup ----------
@@ -623,8 +645,8 @@ chrome.runtime.onMessage.addListener((message: PopupMessage, sender, respond) =>
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL(''))) return false;
   if (message.type === 'status') {
     // The popup asks right after saving settings; read them from storage so the answer does not wait for onChanged.
-    void chrome.storage.local.get('settings').then(({ settings: stored }) => {
-      const recording = isRecording(recordingState(readSettings(stored), hostState()));
+    void chrome.storage.local.get(['settings', 'disclosureSeen']).then((stored) => {
+      const recording = isRecording(recordingState(effectiveSettings(stored.settings, stored.disclosureSeen), hostState()));
       respond({ connected, lastError, protocolNotice, host: NATIVE_HOST, appRunning, hostSessions, sessionActive: sessions.size > 0, recording });
     });
     return true;

@@ -1,5 +1,5 @@
 // Isolated-world content script: buffers page events and answers collect requests.
-import { DEFAULT_SETTINGS, NO_HOST, OFF, isRecording, readSettings, recordingState } from './lib/defaults.ts';
+import { DEFAULT_SETTINGS, NO_HOST, OFF, effectiveSettings, isRecording, recordingState } from './lib/defaults.ts';
 import { collectElements, pageGeometry } from './lib/elements.ts';
 import { CHANNEL_ACK, CHANNEL_HELLO, CHANNEL_READY, isChannelMessage, isNetworkEntry, type ChannelConfig } from './lib/page-channel.ts';
 import { MAX_BUFFER_CHARS, entrySize, sanitizePageEntry } from './lib/page-entry.ts';
@@ -94,7 +94,7 @@ function recorded(entry: PageEntry): boolean {
   return isNetworkEntry(entry) ? state.network : state.console;
 }
 
-let stored: { settings?: unknown; host?: unknown } = {};
+let stored: { settings?: unknown; host?: unknown; disclosureSeen?: unknown } = {};
 
 function readHost(value: unknown): HostState {
   if (!value || typeof value !== 'object') return NO_HOST;
@@ -103,7 +103,7 @@ function readHost(value: unknown): HostState {
 }
 
 function applyState(): void {
-  const settings = readSettings(stored.settings);
+  const settings = effectiveSettings(stored.settings, stored.disclosureSeen);
   state = recordingState(settings, readHost(stored.host));
   buffer.setMaxAge(settings.bufferMs);
   // A source that is no longer recorded is dropped, not only left out of the bundle.
@@ -118,15 +118,16 @@ function withoutBodies(entry: PageEntry): PageEntry {
   return rest;
 }
 
-Promise.all([chrome.storage.local.get('settings'), chrome.storage.local.get('host')]).then(([settings, host]) => {
+chrome.storage.local.get(['settings', 'host', 'disclosureSeen']).then((values) => {
   // A change that arrived before the first read is newer and wins.
-  stored = { ...settings, ...host, ...stored };
+  stored = { ...values, ...stored };
   applyState();
 });
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== 'local' || (!changes.settings && !changes.host)) return;
+  if (area !== 'local' || (!changes.settings && !changes.host && !changes.disclosureSeen)) return;
   if (changes.settings) stored.settings = changes.settings.newValue;
   if (changes.host) stored.host = changes.host.newValue;
+  if (changes.disclosureSeen) stored.disclosureSeen = changes.disclosureSeen.newValue;
   applyState();
 });
 

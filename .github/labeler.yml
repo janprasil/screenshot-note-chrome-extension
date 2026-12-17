@@ -1,0 +1,14 @@
+# Critical zones: a pull request that touches them needs Jan's explicit approval before merge.
+kritická zóna:
+  - changed-files:
+      - any-glob-to-any-file:
+          # Permissions and native messaging.
+          - src/manifest.json
+          - src/background.ts
+          - src/lib/page-channel.ts
+          # Redaction of sensitive page data.
+          - src/lib/redact.ts
+          - src/lib/sensitive.ts
+          # Build, packaging and CI.
+          - scripts/**
+          - .github/**

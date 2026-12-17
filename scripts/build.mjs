@@ -19,6 +19,7 @@ const common = { bundle: true, target: 'chrome116', sourcemap: watch ? 'inline' 
 const configs = [
   { ...common, entryPoints: ['src/background.ts'], outfile: `${out}/background.js`, format: 'esm' },
   { ...common, entryPoints: ['src/popup/popup.ts'], outfile: `${out}/popup.js`, format: 'esm' },
+  { ...common, entryPoints: ['src/welcome/welcome.ts'], outfile: `${out}/welcome.js`, format: 'esm' },
   // Content scripts cannot be ES modules.
   { ...common, entryPoints: ['src/inject.ts'], outfile: `${out}/inject.js`, format: 'iife' },
   { ...common, entryPoints: ['src/content.ts'], outfile: `${out}/content.js`, format: 'iife' },
@@ -40,6 +41,8 @@ if (env.suffix) {
 await cp('src/icons', `${out}/icons`, { recursive: true });
 await cp('src/popup/popup.html', `${out}/popup.html`);
 await cp('src/popup/popup.css', `${out}/popup.css`);
+await cp('src/welcome/welcome.html', `${out}/welcome.html`);
+await cp('src/welcome/welcome.css', `${out}/welcome.css`);
 
 if (watch) {
   for (const config of configs) await (await context(config)).watch();

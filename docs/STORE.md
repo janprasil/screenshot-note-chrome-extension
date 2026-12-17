@@ -50,7 +50,7 @@ Put this paragraph near the top of the Store description:
 
 > The extension records nothing until you confirm the notice it opens after installation. Then recording is on by default while the Screenshot Note app runs: the extension keeps console messages and network request metadata of all tabs (except incognito) in browser memory for 1 to 10 minutes. The data leaves the browser only when you take a screenshot in the Screenshot Note Mac app or download it from the extension window, after cookies, authorization headers and tokens are hidden. In the extension window you can switch recording off, limit it to sessions in Screenshot Note, or record only the console or only the network.
 
-After installation the extension opens the same notice in a tab (`popup.html?welcome=1`); the popup shows it too until the user confirms it (`disclosure` in `src/_locales`). Until then nothing is recorded in any mode (`effectiveSettings` in `src/lib/defaults.ts`).
+After installation the extension opens a welcome page in a tab (`welcome.html`) with the same notice (`welcomeDisclosure` in `src/_locales`, worded as in the listing above); the popup shows it too until the user confirms it (`disclosure`). Until then nothing is recorded in any mode (`effectiveSettings` in `src/lib/defaults.ts`).
 
 ## Limited Use
 

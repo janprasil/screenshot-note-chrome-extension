@@ -628,7 +628,7 @@ chrome.runtime.onInstalled.addListener((details) => {
   // An update from a version without the gate asks too: recording stopped until the notice is confirmed.
   if (details?.reason !== 'install' && details?.reason !== 'update') return;
   void chrome.storage.local.get('disclosureSeen').then(({ disclosureSeen }) => {
-    if (disclosureSeen !== true) void chrome.tabs.create({ url: chrome.runtime.getURL('popup.html?welcome=1') });
+    if (disclosureSeen !== true) void chrome.tabs.create({ url: chrome.runtime.getURL('welcome.html') });
   });
 });
 connect();

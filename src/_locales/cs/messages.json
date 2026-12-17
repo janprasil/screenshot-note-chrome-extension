@@ -24,7 +24,7 @@
   "updateApp": { "message": "Rozšíření je novější než aplikace Screenshot Note. Aktualizujte aplikaci." },
   "appMissing": { "message": "Rozšíření potřebuje aplikaci Screenshot Note pro Mac se zapnutým kontextem z prohlížeče." },
   "downloadApp": { "message": "Stáhnout Screenshot Note pro Mac" },
-  "disclosure": { "message": "Rozšíření Screenshot Note Context nic nenahrává, dokud toto upozornění nepotvrdíte. Potom, když běží aplikace Screenshot Note, nahrává zprávy konzole a síťové požadavky ve všech záložkách kromě anonymních. Při snímku přiloží také mapu viditelných prvků stránky s jejich texty. Data zůstávají v paměti prohlížeče po dobu nastavenou níže a opustí ji, jen když pořídíte snímek ve Screenshot Note nebo je tady stáhnete. V nabídce „Nahrávat“ můžete nahrávání omezit na dobu relace nebo ho vypnout, níže zvlášť vypnout konzoli nebo síť." },
+  "disclosure": { "message": "Rozšíření nic nenahrává, dokud toto upozornění nepotvrdíte. Potom je nahrávání zapnuté, když běží Screenshot Note: rozšíření drží zprávy konzole a údaje o síťových požadavcích všech záložek kromě anonymních v paměti prohlížeče 1 až 10 minut. Při snímku přiloží také mapu viditelných prvků stránky s jejich texty. Prohlížeč opustí, jen když pořídíte snímek ve Screenshot Note pro Mac nebo je stáhnete z okna rozšíření, a to se skrytými cookies, autorizačními hlavičkami a tokeny. V okně rozšíření můžete nahrávání vypnout, omezit na relace ve Screenshot Note nebo nahrávat jen konzoli či jen síť." },
   "disclosureOk": { "message": "Rozumím, nahrávat" },
   "welcomeTitle": { "message": "Kontext z prohlížeče ke snímkům" },
   "welcomeLead": { "message": "Když ve Screenshot Note vyfotíte prohlížeč, rozšíření ke snímku přiloží, co vývojář potřebuje k zopakování chyby." },
@@ -34,7 +34,6 @@
   "welcomeElementsText": { "message": "Očíslovaná poznámka na snímku ukáže na konkrétní prvek." },
   "welcomeApp": { "message": "Screenshot Note pro Mac" },
   "welcomeNotice": { "message": "Než začne nahrávat" },
-  "welcomeDisclosure": { "message": "Rozšíření nic nenahrává, dokud toto upozornění nepotvrdíte. Potom je nahrávání zapnuté, když běží Screenshot Note: rozšíření drží zprávy konzole a údaje o síťových požadavcích všech záložek kromě anonymních v paměti prohlížeče 1 až 10 minut. Při snímku přiloží také mapu viditelných prvků stránky s jejich texty. Prohlížeč opustí, jen když pořídíte snímek ve Screenshot Note pro Mac nebo je stáhnete z okna rozšíření, a to se skrytými cookies, autorizačními hlavičkami a tokeny. V okně rozšíření můžete nahrávání vypnout, omezit na relace ve Screenshot Note nebo nahrávat jen konzoli či jen síť." },
   "welcomeDoneTitle": { "message": "Nahrávání je zapnuté" },
   "welcomeDone": { "message": "Nastavení najdete v okně rozšíření pod jeho ikonou na liště prohlížeče." },
   "welcomeClose": { "message": "Zavřít" }

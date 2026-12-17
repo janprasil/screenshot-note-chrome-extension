@@ -9,6 +9,8 @@
       <p data-i18n="disclosure"></p>
       <button id="disclosureOk" data-i18n="disclosureOk"></button>
     </section>
+    <!-- Status and settings appear only after the notice is confirmed. -->
+    <div id="main" hidden>
     <div class="status">
       <span id="dot" class="dot"></span><span id="status"></span>
       <button id="reconnect" class="icon" hidden>
@@ -46,6 +48,7 @@
     <button id="export" class="export" data-i18n="export"></button>
     <p class="hint" data-i18n="exportHint"></p>
     <p class="error" id="error" hidden></p>
+    </div>
     <script type="module" src="popup.js"></script>
   </body>
 </html>

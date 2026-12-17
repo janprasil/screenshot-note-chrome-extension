@@ -7,6 +7,7 @@ Screenshot Note Context is a Manifest V3 Chrome extension. It records console, n
 - Read `README.md`, `docs/PROTOCOL.md` and `docs/PRIVACY.md`.
 - `docs/PROTOCOL.md` is the contract with the Mac app. Keep message and bundle changes backward compatible, or bump `PROTOCOL_VERSION` in `src/lib/defaults.ts`.
 - Update `docs/PRIVACY.md` whenever you change what is recorded, how long it is kept or how it is redacted.
+- Pull requests that touch the critical zones in `.github/labeler.yml` get the `kritická zóna` label and merge only after the maintainer approves them explicitly. Never merge with failing CI.
 
 ## Privacy rules
 

@@ -42,7 +42,7 @@ test('install and update open the notice in a tab only when it was not confirmed
   fresh.chrome.runtime.onInstalled.fire({ reason: 'install' });
   fresh.chrome.runtime.onInstalled.fire({ reason: 'chrome_update' });
   await tick();
-  assert.deepEqual(fresh.chrome.tabs.created, [{ url: 'chrome-extension://ext/popup.html?welcome=1' }]);
+  assert.deepEqual(fresh.chrome.tabs.created, [{ url: 'chrome-extension://ext/welcome.html' }]);
   // An update from a version without the gate stops recording, so it asks as well.
   fresh.chrome.runtime.onInstalled.fire({ reason: 'update' });
   await tick();

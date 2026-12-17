@@ -24,6 +24,18 @@
   "updateApp": { "message": "The extension is newer than the Screenshot Note app. Update the app." },
   "appMissing": { "message": "The extension needs the Screenshot Note app for Mac with browser context switched on." },
   "downloadApp": { "message": "Download Screenshot Note for Mac" },
-  "disclosure": { "message": "Screenshot Note Context records nothing until you confirm this notice. After that, while the Screenshot Note app runs, it records console messages and network requests in all tabs except incognito. The data stays in browser memory for the time set below and leaves it only when you take a screenshot in Screenshot Note or download it here. Under \"Record\" you can limit recording to sessions or switch it off, and below you can switch off console or network separately." },
-  "disclosureOk": { "message": "I understand, start recording" }
+  "disclosure": { "message": "Screenshot Note Context records nothing until you confirm this notice. After that, while the Screenshot Note app runs, it records console messages and network requests in all tabs except incognito. With a screenshot it also attaches a map of the visible page elements and their texts. The data stays in browser memory for the time set below and leaves it only when you take a screenshot in Screenshot Note or download it here. Under \"Record\" you can limit recording to sessions or switch it off, and below you can switch off console or network separately." },
+  "disclosureOk": { "message": "I understand, start recording" },
+  "welcomeTitle": { "message": "Browser context for your screenshots" },
+  "welcomeLead": { "message": "When you take a screenshot of the browser in Screenshot Note, the extension attaches what a developer needs to reproduce the bug." },
+  "welcomeConsole": { "message": "Errors, warnings and logs of the page." },
+  "welcomeNetwork": { "message": "URL, status, timing and headers. Bodies only if you switch them on." },
+  "welcomeElements": { "message": "Page elements" },
+  "welcomeElementsText": { "message": "A numbered annotation on the screenshot points to the exact element." },
+  "welcomeApp": { "message": "Screenshot Note for Mac" },
+  "welcomeNotice": { "message": "Before it starts recording" },
+  "welcomeDisclosure": { "message": "The extension records nothing until you confirm this notice. Then recording is on by default while the Screenshot Note app runs: the extension keeps console messages and network request metadata of all tabs (except incognito) in browser memory for 1 to 10 minutes. With a screenshot it also attaches a map of the visible page elements and their texts. The data leaves the browser only when you take a screenshot in the Screenshot Note Mac app or download it from the extension window, after cookies, authorization headers and tokens are hidden. In the extension window you can switch recording off, limit it to sessions in Screenshot Note, or record only the console or only the network." },
+  "welcomeDoneTitle": { "message": "Recording is on" },
+  "welcomeDone": { "message": "You find the settings in the extension window under its icon in the browser toolbar." },
+  "welcomeClose": { "message": "Close" }
 }

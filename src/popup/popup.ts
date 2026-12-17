@@ -1,11 +1,8 @@
 import { DOWNLOAD_URL, readSettings } from '../lib/defaults.ts';
+import { appState, byId as $, localize } from '../lib/page-ui.ts';
 import type { CaptureBundle, RecorderSettings } from '../lib/types.ts';
 
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-
-for (const element of document.querySelectorAll<HTMLElement>('[data-i18n]')) {
-  element.textContent = chrome.i18n.getMessage(element.dataset.i18n!);
-}
+localize();
 
 async function load(): Promise<void> {
   const { settings: stored } = await chrome.storage.local.get('settings');
@@ -44,20 +41,17 @@ function syncControls(): void {
 
 async function refreshStatus(): Promise<void> {
   const status = await chrome.runtime.sendMessage({ type: 'status' });
-  const running = Boolean(status?.appRunning);
+  const app = appState(status);
+  const running = app.running;
   $('dot').classList.toggle('on', running);
   // Without the app the hint below says it; the status line would repeat it.
-  $('status').textContent = running ? chrome.i18n.getMessage('appConnected') : '';
+  $('status').textContent = running ? app.message : '';
   $('status').title = status?.lastError ?? '';
-  // Chrome reports a missing or foreign host manifest: the app is not installed or browser context is off in it.
-  const missing = !status?.connected && /not found|forbidden/i.test(status?.lastError ?? '');
   $('appHint').hidden = running;
   // Reconnecting makes sense only while the app is not connected.
   $('reconnect').hidden = running;
-  const notices: Record<string, string> = { extension: 'updateExtension', app: 'updateApp' };
-  const update = notices[status?.protocolNotice ?? ''];
-  $('appHint').textContent = chrome.i18n.getMessage(update ?? (missing ? 'appMissing' : 'appNotRunning'));
-  $('download').hidden = !missing;
+  $('appHint').textContent = app.message;
+  $('download').hidden = !app.download;
   // Nothing is recorded, so there is nothing to download.
   $<HTMLButtonElement>('export').disabled = !status?.recording;
   // Session state matters only in session mode with a running app.
@@ -95,9 +89,7 @@ for (const id of ['mode', 'recordConsole', 'recordNetwork', 'recordBodies', 'buf
 $('disclosureOk').addEventListener('click', async () => {
   await chrome.storage.local.set({ disclosureSeen: true });
   $('disclosure').hidden = true;
-  // The tab opened after installation has done its job.
-  if (new URLSearchParams(location.search).has('welcome')) window.close();
-  else await refreshStatus();
+  await refreshStatus();
 });
 $('export').addEventListener('click', () => void exportBundle().catch((error) => showError(String(error))));
 $('reconnect').addEventListener('click', async () => {

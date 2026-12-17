@@ -235,7 +235,7 @@ function entryFor(details: { tabId: number; requestId: string }): Stored | undef
 const pendingBodies = new Map<string, string>();
 
 chrome.webRequest.onBeforeRequest.addListener(
-  (details) => {
+  (details): undefined => {
     if (!state.network || details.tabId < 0) return;
     const tab = tabState(details.tabId);
     const entry: Stored = {
@@ -259,7 +259,7 @@ chrome.webRequest.onBeforeRequest.addListener(
 );
 
 // Bodies come from a separate listener, registered only while body recording is on.
-function onRequestBody(details: chrome.webRequest.WebRequestBodyDetails): void {
+function onRequestBody(details: chrome.webRequest.OnBeforeRequestDetails): undefined {
   if (!state.bodies || details.tabId < 0) return;
   const body = requestBodyText(details.requestBody);
   if (body === undefined) return;
@@ -301,7 +301,7 @@ function clearBodies(): void {
 }
 
 chrome.webRequest.onBeforeSendHeaders.addListener(
-  (details) => {
+  (details): undefined => {
     const entry = entryFor(details);
     if (!entry) return;
     entry.requestHeaders = headers(details.requestHeaders);
@@ -312,7 +312,7 @@ chrome.webRequest.onBeforeSendHeaders.addListener(
 );
 
 chrome.webRequest.onHeadersReceived.addListener(
-  (details) => {
+  (details): undefined => {
     const entry = entryFor(details);
     if (!entry) return;
     entry.statusCode = details.statusCode;
@@ -350,7 +350,7 @@ function headers(list: chrome.webRequest.HttpHeader[] | undefined): Header[] | u
   return list?.map((header) => ({ name: header.name, value: header.value ?? '[binary]' }));
 }
 
-function requestBodyText(body: chrome.webRequest.WebRequestBody | null | undefined): string | undefined {
+function requestBodyText(body: chrome.webRequest.OnBeforeRequestDetails['requestBody'] | null): string | undefined {
   if (!body) return undefined;
   if (body.formData) {
     // The form is built incrementally so a huge field cannot pass the limit.

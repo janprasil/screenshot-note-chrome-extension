@@ -54,6 +54,12 @@ body {
   margin: 6px 0;
 }
 
+/* The longest recording mode is wider than the popup; the select shrinks and the label keeps its width. */
+#mode {
+  flex: 1;
+  min-width: 0;
+}
+
 button.export {
   display: block;
   width: 100%;

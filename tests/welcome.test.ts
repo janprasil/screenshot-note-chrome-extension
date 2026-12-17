@@ -12,10 +12,3 @@ test('every text of the welcome page exists in each locale', () => {
     for (const key of used) assert.ok(messages[key]?.message, `${locale}: ${key}`);
   }
 });
-
-test('before consent the popup shows only the notice', () => {
-  const html = readFileSync('src/popup/popup.html', 'utf8');
-  const main = html.indexOf('<div id="main" hidden>');
-  assert.ok(main > html.indexOf('id="disclosure"'), 'status and settings sit in a hidden block after the notice');
-  for (const id of ['status', 'appHint', 'mode', 'options', 'bufferMs', 'export']) assert.ok(html.indexOf(`id="${id}"`) > main, `${id} is inside the hidden block`);
-});

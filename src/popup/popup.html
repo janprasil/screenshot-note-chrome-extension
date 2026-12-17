@@ -11,43 +11,43 @@
     </section>
     <!-- Status and settings appear only after the notice is confirmed. -->
     <div id="main" hidden>
-    <div class="status">
-      <span id="dot" class="dot"></span><span id="status"></span>
-      <button id="reconnect" class="icon" hidden>
-        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </button>
-    </div>
-    <p class="warning" id="appHint" hidden></p>
-    <p class="hint" id="download" hidden><a id="downloadLink" target="_blank" rel="noopener" data-i18n="downloadApp"></a></p>
-    <label class="row">
-      <span data-i18n="recording"></span>
-      <select id="mode">
-        <option value="app" data-i18n="modeApp"></option>
-        <option value="session" data-i18n="modeSession"></option>
-        <option value="off" data-i18n="modeOff"></option>
-      </select>
-    </label>
-    <p class="hint" id="modeHint" data-i18n="modeSessionHint" hidden></p>
-    <p class="hint" id="sessionState" hidden></p>
-    <p class="warning" id="sessionUnsupported" data-i18n="sessionUnsupported" hidden></p>
-    <fieldset id="options">
-      <label class="row"><input type="checkbox" id="recordConsole" /> <span data-i18n="recordConsole"></span></label>
-      <label class="row"><input type="checkbox" id="recordNetwork" /> <span data-i18n="recordNetwork"></span></label>
-      <label class="row"><input type="checkbox" id="recordBodies" /> <span data-i18n="recordBodies"></span></label>
-    </fieldset>
-    <label class="row">
-      <span data-i18n="buffer"></span>
-      <select id="bufferMs">
-        <option value="60000">1</option>
-        <option value="120000">2</option>
-        <option value="300000">5</option>
-        <option value="600000">10</option>
-      </select>
-      <span data-i18n="minutes"></span>
-    </label>
-    <button id="export" class="export" data-i18n="export"></button>
-    <p class="hint" data-i18n="exportHint"></p>
-    <p class="error" id="error" hidden></p>
+      <div class="status">
+        <span id="dot" class="dot"></span><span id="status"></span>
+        <button id="reconnect" class="icon" hidden>
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+      <p class="warning" id="appHint" hidden></p>
+      <p class="hint" id="download" hidden><a id="downloadLink" target="_blank" rel="noopener" data-i18n="downloadApp"></a></p>
+      <label class="row">
+        <span data-i18n="recording"></span>
+        <select id="mode">
+          <option value="app" data-i18n="modeApp"></option>
+          <option value="session" data-i18n="modeSession"></option>
+          <option value="off" data-i18n="modeOff"></option>
+        </select>
+      </label>
+      <p class="hint" id="modeHint" data-i18n="modeSessionHint" hidden></p>
+      <p class="hint" id="sessionState" hidden></p>
+      <p class="warning" id="sessionUnsupported" data-i18n="sessionUnsupported" hidden></p>
+      <fieldset id="options">
+        <label class="row"><input type="checkbox" id="recordConsole" /> <span data-i18n="recordConsole"></span></label>
+        <label class="row"><input type="checkbox" id="recordNetwork" /> <span data-i18n="recordNetwork"></span></label>
+        <label class="row"><input type="checkbox" id="recordBodies" /> <span data-i18n="recordBodies"></span></label>
+      </fieldset>
+      <label class="row">
+        <span data-i18n="buffer"></span>
+        <select id="bufferMs">
+          <option value="60000">1</option>
+          <option value="120000">2</option>
+          <option value="300000">5</option>
+          <option value="600000">10</option>
+        </select>
+        <span data-i18n="minutes"></span>
+      </label>
+      <button id="export" class="export" data-i18n="export"></button>
+      <p class="hint" data-i18n="exportHint"></p>
+      <p class="error" id="error" hidden></p>
     </div>
     <script type="module" src="popup.js"></script>
   </body>

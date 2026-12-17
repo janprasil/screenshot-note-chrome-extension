@@ -110,6 +110,10 @@ button {
   border-radius: 8px;
 }
 
+.notice:has(+ #main[hidden]) {
+  margin-bottom: 0;
+}
+
 .notice p {
   margin: 0 0 8px;
 }

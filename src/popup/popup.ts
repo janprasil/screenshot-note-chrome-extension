@@ -5,7 +5,9 @@ import type { CaptureBundle, RecorderSettings } from '../lib/types.ts';
 localize();
 
 async function load(): Promise<void> {
-  const { settings: stored } = await chrome.storage.local.get('settings');
+  const { settings: stored, disclosureSeen } = await chrome.storage.local.get(['settings', 'disclosureSeen']);
+  // The notice about default recording (Chrome Web Store prominent disclosure) stays until the user confirms it.
+  showMain(disclosureSeen === true);
   const settings = readSettings(stored);
   $<HTMLSelectElement>('mode').value = settings.mode;
   $<HTMLInputElement>('recordConsole').checked = settings.recordConsole;
@@ -13,14 +15,11 @@ async function load(): Promise<void> {
   $<HTMLInputElement>('recordBodies').checked = settings.recordBodies;
   $<HTMLSelectElement>('bufferMs').value = String(settings.bufferMs);
   syncControls();
-  // The notice about default recording (Chrome Web Store prominent disclosure) stays until the user confirms it.
-  const { disclosureSeen } = await chrome.storage.local.get('disclosureSeen');
-  showConsent(disclosureSeen === true);
   await refreshStatus();
 }
 
 // Before consent the popup is only the notice: no status, warning or settings.
-function showConsent(seen: boolean): void {
+function showMain(seen: boolean): void {
   $('disclosure').hidden = seen;
   $('main').hidden = !seen;
 }
@@ -94,7 +93,7 @@ function download(name: string, data: unknown): void {
 for (const id of ['mode', 'recordConsole', 'recordNetwork', 'recordBodies', 'bufferMs']) $(id).addEventListener('change', () => void save());
 $('disclosureOk').addEventListener('click', async () => {
   await chrome.storage.local.set({ disclosureSeen: true });
-  showConsent(true);
+  showMain(true);
   await refreshStatus();
 });
 $('export').addEventListener('click', () => void exportBundle().catch((error) => showError(String(error))));

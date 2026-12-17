@@ -73,6 +73,8 @@ h2 { font-size: 17px; margin: 0 0 8px; }
 
 .features span { color: var(--muted); font-size: 14px; }
 
+.notice { margin-bottom: 24px; }
+
 .card {
   background: var(--card);
   border: 1px solid var(--border);
@@ -90,7 +92,7 @@ h2 { font-size: 17px; margin: 0 0 8px; }
 
 a { color: var(--accent); }
 
-.notice { border-color: var(--accent); }
+.card.notice { border-color: var(--accent); }
 
 button {
   font: inherit;
@@ -102,6 +104,11 @@ button {
   background: var(--accent);
   color: #fff;
   cursor: pointer;
+}
+
+@media (prefers-color-scheme: dark) {
+  /* White text needs a darker blue than the dark-mode accent for 4.5:1. */
+  button { background: #1f6fe0; }
 }
 
 button.secondary { background: transparent; color: var(--fg); border: 1px solid var(--border); }

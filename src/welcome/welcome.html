@@ -14,6 +14,20 @@
         <p class="lead" data-i18n="welcomeLead"></p>
       </header>
 
+      <section class="card notice" id="notice" hidden>
+        <h2 data-i18n="welcomeNotice"></h2>
+        <p data-i18n="welcomeDisclosure"></p>
+        <button id="confirm" data-i18n="disclosureOk"></button>
+      </section>
+
+      <section class="card done notice" id="done" hidden>
+        <h2 data-i18n="welcomeDoneTitle"></h2>
+        <p data-i18n="welcomeDone"></p>
+        <p class="state"><span id="dot" class="dot"></span><span id="appState"></span></p>
+        <p id="download" hidden><a id="downloadLink" target="_blank" rel="noopener" data-i18n="downloadApp"></a></p>
+        <button id="close" class="secondary" data-i18n="welcomeClose"></button>
+      </section>
+
       <ul class="features">
         <li>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 9l3 3-3 3M12 15h5"/></svg>
@@ -32,23 +46,6 @@
         </li>
       </ul>
 
-      <section class="card app">
-        <h2 data-i18n="welcomeApp"></h2>
-        <p class="state"><span id="dot" class="dot"></span><span id="appState"></span></p>
-        <p id="download" hidden><a id="downloadLink" target="_blank" rel="noopener" data-i18n="downloadApp"></a></p>
-      </section>
-
-      <section class="card notice" id="notice">
-        <h2 data-i18n="welcomeNotice"></h2>
-        <p data-i18n="welcomeDisclosure"></p>
-        <button id="confirm" data-i18n="disclosureOk"></button>
-      </section>
-
-      <section class="card done" id="done" hidden>
-        <h2 data-i18n="welcomeDoneTitle"></h2>
-        <p data-i18n="welcomeDone"></p>
-        <button id="close" class="secondary" data-i18n="welcomeClose"></button>
-      </section>
     </main>
     <script type="module" src="welcome.js"></script>
   </body>

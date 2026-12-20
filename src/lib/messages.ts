@@ -34,7 +34,7 @@ export type ExtensionToHost =
   | { type: 'record.error'; id: string; code: CaptureErrorCode; message: string };
 
 /** What the extension announces in its hello, in this order. */
-export const EXTENSION_FEATURES = ['session', 'record'];
+export const EXTENSION_FEATURES: readonly string[] = ['session', 'record'];
 
 /** Longest request or ping ID the extension echoes back. */
 export const MAX_MESSAGE_ID_CHARS = 200;

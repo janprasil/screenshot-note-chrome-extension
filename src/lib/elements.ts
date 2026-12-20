@@ -23,7 +23,6 @@ export function collectElements(includeText: boolean): ElementInfo[] {
   const result: ElementInfo[] = [];
   const width = window.innerWidth;
   const height = window.innerHeight;
-  const isUnique = uniqueInDocument;
 
   // Zakrytí jiným prvkem (otevřený modal): jen do rozpočtu dotazů, pak se už nefiltruje.
   let budget = MAX_HIT_TESTS;
@@ -44,18 +43,16 @@ export function collectElements(includeText: boolean): ElementInfo[] {
     depthOf.set(node, depth);
     if (result.length >= MAX_ELEMENTS) break;
 
-    const tag = node.tagName.toLowerCase();
-    if (!INTERESTING.has(tag) && !node.hasAttribute('role')) continue;
+    if (!isCandidate(node)) continue;
     const rect = node.getBoundingClientRect();
     if (!measurable(rect, width, height)) continue;
-    if ((tag === 'div' || tag === 'span') && !isMeaningfulContainer(node)) continue;
     const style = getComputedStyle(node);
     if (hiddenStyle(style)) continue;
     // elementsFromPoint prvky s pointer-events: none vynechá, jejich zakrytí nejde poznat.
     if (style.pointerEvents !== 'none' && covered(node, rect)) continue;
 
     result.push({
-      ...describeElement(node, includeText, isUnique),
+      ...describeElement(node, includeText, uniqueInDocument),
       rect: { x: round(rect.x), y: round(rect.y), width: round(rect.width), height: round(rect.height) },
       depth,
     });

@@ -17,9 +17,9 @@ export const MAX_TRACK_BYTES = 4 * 1024 * 1024;
 const KEY = /^e[1-9][0-9]{0,5}$/;
 const MAX_KEY = 999_999;
 // Same limits as the sidecar (ADR 0007, point 3), so every track maps to a valid sidecar.
-const MAX_SELECTOR = 1_000;
-const MAX_TAG = 40;
-const MAX_LABEL = 200;
+export const MAX_SELECTOR = 1_000;
+export const MAX_TAG = 40;
+export const MAX_LABEL = 200;
 // Room for the track's own fields around frames and elements.
 const BASE_BYTES = 1_024;
 
@@ -68,6 +68,9 @@ export function parseIntervalMs(value: unknown): number {
 
 export const roundTrack = (value: number) => Math.round(value * 10) / 10;
 
+/** The track clock in the worker and the page: whole ms since `since`, from performance.timeOrigin + performance.now(). */
+export const trackTime = (since = 0) => Math.max(0, Math.round(performance.timeOrigin + performance.now() - since));
+
 const sameRect = (a: TrackRect, b: TrackRect) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3];
 
 /**
@@ -81,7 +84,7 @@ export class TrackDiffer<E extends object> {
   private geometry?: string;
   private lastT = -Infinity;
   private nextKey: number;
-  private readonly segment: number;
+  private segment: number;
   private readonly intervalMs: number;
   private readonly describe: (element: E) => ElementDescription | undefined;
 
@@ -147,10 +150,22 @@ export class TrackDiffer<E extends object> {
   /** The tab was hidden: a hidden frame resets the state, the next frame is full. Undefined when already reset. */
   hide(t: number): TrackFrame | undefined {
     if (this.scroll === undefined) return undefined;
+    this.reset();
+    return { t, segment: this.segment, hidden: true };
+  }
+
+  /** The same document is tracked again (its tab is active again): keys stay, the next frame is full. */
+  resume(segment: number, nextKey: number): void {
+    this.segment = segment;
+    // Keys handed out meanwhile by other documents must not be reused.
+    this.nextKey = Math.max(this.nextKey, nextKey);
+    this.reset();
+  }
+
+  private reset(): void {
     this.state.clear();
     this.scroll = undefined;
     this.geometry = undefined;
-    return { t, segment: this.segment, hidden: true };
   }
 }
 
@@ -168,20 +183,21 @@ export class TrackStore {
   private readonly includeText: boolean;
 
   /** Without includeText the dictionary keeps neither text nor accessible name, like the screenshot map. */
-  constructor(intervalMs: number, includeText = true) {
+  constructor(intervalMs: number, includeText = false) {
     this.includeText = includeText;
     this.track = { format: TRACK_FORMAT, version: 1, intervalMs, elements: {}, frames: [], trimmed: { frames: 0, elements: 0 } };
   }
 
-  /** A document joins the recording: a new segment, keys continue after the highest one seen. */
-  startSegment(): { segment: number; nextKey: number } {
-    this.segment++;
-    this.segmentHidden = true;
+  /**
+   * A document joins the recording: a new segment, keys continue after the highest one seen. A document that comes
+   * back (`resume`, its last segment) keeps that segment when no other one started since; segments never decrease.
+   */
+  startSegment(resume?: number): { segment: number; nextKey: number } {
+    if (resume === undefined || resume !== this.segment) {
+      this.segment++;
+      this.segmentHidden = true;
+    }
     return { segment: this.segment, nextKey: this.maxKey + 1 };
-  }
-
-  get currentSegment(): number {
-    return this.segment;
   }
 
   /** Adds a frame from the content script; false when it belongs to another segment (the sender should stop). */
@@ -190,10 +206,11 @@ export class TrackStore {
     if (!validFrame(frame) || frame.segment !== segment) return true;
     const described = elements && typeof elements === 'object' && !Array.isArray(elements) ? Object.entries(elements) : [];
     const accepted: Array<[string, TrackElement]> = [];
+    const count = Object.keys(this.track.elements).length;
     for (const [key, description] of described) {
       if (!KEY.test(key) || key in this.track.elements || !validDescription(description)) continue;
       this.maxKey = Math.max(this.maxKey, Number(key.slice(1)));
-      if (Object.keys(this.track.elements).length + accepted.length >= MAX_TRACK_ELEMENTS) {
+      if (count + accepted.length >= MAX_TRACK_ELEMENTS) {
         this.dropped.add(key);
         this.track.trimmed.elements++;
         continue;

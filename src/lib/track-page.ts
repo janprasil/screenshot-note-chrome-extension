@@ -1,7 +1,7 @@
 // Content script side of the element track: observers pick the candidates in the viewport, a throttled tick measures
 // only those and TrackDiffer makes delta frames. The page is never walked per frame and errors never reach it.
 import { describeElement, hiddenStyle, isCandidate, measurable, pageGeometry, uniqueInDocument } from './elements.ts';
-import { MAX_FRAME_ELEMENTS, TrackDiffer, roundTrack, type ElementDescription, type TrackFrame, type TrackRect } from './track.ts';
+import { MAX_FRAME_ELEMENTS, MAX_LABEL, MAX_SELECTOR, MAX_TAG, TrackDiffer, roundTrack, trackTime, type ElementDescription, type TrackFrame, type TrackRect } from './track.ts';
 
 /** What the worker answers to record-join. */
 export interface TrackSession {
@@ -26,15 +26,20 @@ const MAX_VISITED = 50_000;
 const MAX_MEASURED = 2_000;
 // Without events the page is still checked this often (moves the observers do not report, e.g. transforms).
 const IDLE_MS = 1_000;
-const MAX_LABEL = 200;
 
-/** Starts the track of this document; returns the stop function. */
-export function startPageTrack(session: TrackSession, send: (frame: TrackFrame, elements: Record<string, ElementDescription>) => void): () => void {
+export interface PageTrack {
+  /** The worker answered a resume: same keys, possibly a new segment. */
+  resume: (session: TrackSession) => void;
+  stop: () => void;
+}
+
+/** Starts the track of this document. */
+export function startPageTrack(session: TrackSession, send: (frame: TrackFrame, elements: Record<string, ElementDescription>) => void): PageTrack {
   const differ = new TrackDiffer<Element>(session.segment, session.nextKey, session.intervalMs, (element) => describe(element, session.includeText));
   const order = new WeakMap<Element, number>();
   let candidates = 0;
   const inView = new Set<Element>();
-  const now = () => Math.max(0, Math.round(performance.timeOrigin + performance.now() - session.startedAt));
+  const now = () => trackTime(session.startedAt);
 
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -68,8 +73,9 @@ export function startPageTrack(session: TrackSession, send: (frame: TrackFrame, 
     } catch {
       // The DOM belongs to the page; a failed tick is skipped.
     }
-    // While something moves (animation, smooth scroll), keep sampling at the interval.
-    schedule(changed ? session.intervalMs : IDLE_MS);
+    // While something moves (animation, smooth scroll), keep sampling at the interval; a tick that came too early
+    // (a visible or resumed page) tries again when the interval is over.
+    schedule(changed ? session.intervalMs : differ.nextDue(now()) || IDLE_MS);
   }
 
   function measure(): Array<[Element, TrackRect]> {
@@ -159,13 +165,19 @@ export function startPageTrack(session: TrackSession, send: (frame: TrackFrame, 
   document.addEventListener('visibilitychange', onVisibility);
   window.addEventListener('pagehide', onPageHide);
   schedule(0);
-  return stop;
+  return {
+    resume(next) {
+      differ.resume(next.segment, next.nextKey);
+      schedule(0);
+    },
+    stop,
+  };
 }
 
 /** Description like the screenshot map, within the sidecar limits; undefined leaves the element out. */
 function describe(element: Element, includeText: boolean): ElementDescription | undefined {
   const { selector, tag, role, name, text } = describeElement(element, includeText, uniqueInDocument);
-  if (selector.length > 1_000 || tag.length > 40) return undefined;
+  if (selector.length > MAX_SELECTOR || tag.length > MAX_TAG) return undefined;
   const description: ElementDescription = { selector, tag };
   if (role) description.role = role.slice(0, MAX_LABEL);
   // Without texts the accessible name stays out too, like the screenshot map (capture.ts).

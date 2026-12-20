@@ -2,12 +2,12 @@
 import { MAX_BUNDLE_BYTES, buildFittingBundle } from './lib/capture.ts';
 import { DEFAULT_SETTINGS, MAX_SESSION_ID_CHARS, MAX_SESSIONS, NATIVE_HOST, OFF, WINDOW_TOLERANCE, effectiveSettings, isRecording, normalizePolicy, recordingState } from './lib/defaults.ts';
 import { captureError, captureResult, extensionHello, hostCompatible, parseHostMessage, pong, protocolMismatch, protocolUpdate, recordError, recordResult, type CaptureErrorCode, type ExtensionToHost, type HostToExtension } from './lib/messages.ts';
-import { TRACK_FLAG, TrackStore } from './lib/track.ts';
+import { TRACK_FLAG, TrackStore, trackTime } from './lib/track.ts';
 import type { HostState } from './lib/types.ts';
 import { BODY_TRUNCATED } from './lib/redact.ts';
 import { RingBuffer } from './lib/ring-buffer.ts';
 import type { CaptureBundle, CapturePolicy, Header, NetworkEntry, RecorderSettings, RecordingState, Rect } from './lib/types.ts';
-import type { CollectRequest, CollectResponse } from './content.ts';
+import type { CollectRequest, CollectResponse, TrackFrameMessage, TrackFrameReply, TrackJoinRequest } from './content.ts';
 import { networkStart } from './lib/network-start.ts';
 
 type Stored = NetworkEntry & { time: number };
@@ -225,11 +225,7 @@ async function flush(): Promise<boolean> {
 }
 
 chrome.tabs.onRemoved.addListener((tabId) => {
-  // A closed tab ends the track; record.stop still returns what was recorded.
-  if (track?.tabId === tabId) {
-    track.ended = true;
-    void chrome.storage.local.remove(TRACK_FLAG);
-  }
+  if (track?.tabId === tabId) endTrack();
   tabs.delete(tabId);
   void chrome.storage.session.remove(`net:${tabId}`);
 });
@@ -544,7 +540,8 @@ class CaptureError extends Error {
 interface TrackRecording {
   id: string;
   tabId: number;
-  windowId: number;
+  /** Tabs whose document joined, with its last segment; such a document keeps its keys when its tab is active again. */
+  joined: Map<number, number>;
   /** performance.timeOrigin + performance.now() when record.start arrived; frames count from it. */
   startedAt: number;
   intervalMs: number;
@@ -561,9 +558,16 @@ let trackGeneration = 0;
 /** Discards the running track without a reply (new start, lost connection, recording switched off). */
 function dropTrack(): void {
   if (!track) return;
-  const { tabId } = track;
+  const tabIds = new Set([track.tabId, ...track.joined.keys()]);
   track = undefined;
-  void chrome.tabs.sendMessage(tabId, { type: 'record-stop' }, { frameId: 0 }).catch(() => undefined);
+  for (const tabId of tabIds) void chrome.tabs.sendMessage(tabId, { type: 'record-stop' }, { frameId: 0 }).catch(() => undefined);
+  void chrome.storage.local.remove(TRACK_FLAG);
+}
+
+/** A closed tab ends the track; record.stop still returns what was recorded. */
+function endTrack(): void {
+  if (!track) return;
+  track.ended = true;
   void chrome.storage.local.remove(TRACK_FLAG);
 }
 
@@ -579,37 +583,48 @@ async function startTrack(message: Extract<HostToExtension, { type: 'record.star
   if (tab?.id === undefined) throw new CaptureError('no-tab', 'No browser tab found.');
   if (generation !== trackGeneration || !isCurrent() || !isRecording(state)) return;
   track = {
-    id: message.id, tabId: tab.id, windowId: tab.windowId, startedAt, intervalMs: message.intervalMs,
+    id: message.id, tabId: tab.id, joined: new Map(), startedAt, intervalMs: message.intervalMs,
     includeText: policy.includeElementText, store: new TrackStore(message.intervalMs, policy.includeElementText), ended: false,
   };
   await chrome.storage.local.set({ [TRACK_FLAG]: true });
   void chrome.tabs.sendMessage(tab.id, { type: 'record-start' }, { frameId: 0 }).catch(() => undefined);
 }
 
-// The track follows the active tab of its window; the previous tab's segment ends hidden.
-chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
-  if (!track || track.ended || windowId !== track.windowId || tabId === track.tabId) return;
-  track.store.hide(performance.timeOrigin + performance.now() - track.startedAt);
-  void chrome.tabs.sendMessage(track.tabId, { type: 'record-stop' }, { frameId: 0 }).catch(() => undefined);
-  track.tabId = tabId;
+// The track follows the active tab of the window holding the tracked tab; the previous tab's segment ends hidden.
+// The previous document keeps running (hidden), so it keeps its keys when its tab is active again.
+chrome.tabs.onActivated.addListener(async ({ tabId, windowId }) => {
+  const current = track;
+  if (!current || current.ended || tabId === current.tabId) return;
+  const previous = await chrome.tabs.get(current.tabId).catch(() => undefined);
+  if (track !== current || current.ended) return;
+  // Closing the tracked tab may activate the next one before onRemoved arrives.
+  if (!previous) return endTrack();
+  if (previous.windowId !== windowId) return;
+  current.store.hide(trackTime(current.startedAt));
+  current.tabId = tabId;
   void chrome.tabs.sendMessage(tabId, { type: 'record-start' }, { frameId: 0 }).catch(() => undefined);
 });
 
-// Content scripts of the tracked tab join (one segment per join) and send frames; any other sender gets nothing.
-chrome.runtime.onMessage.addListener((message: { type?: string; segment?: unknown; frame?: unknown; elements?: unknown }, sender, respond) => {
+// Content scripts of the tracked tab join (a new document gets a new segment) and send frames; other senders get nothing.
+chrome.runtime.onMessage.addListener((message: TrackJoinRequest | TrackFrameMessage, sender, respond) => {
   if (message?.type !== 'record-join' && message?.type !== 'record-frame') return false;
   const current = track;
-  const ours = !!current && !current.ended && sender.id === chrome.runtime.id && sender.tab?.id === current.tabId && sender.frameId === 0;
+  const tabId = sender.tab?.id ?? -1;
+  const live = !!current && !current.ended && sender.id === chrome.runtime.id && sender.frameId === 0;
   if (message.type === 'record-join') {
-    if (!ours) {
+    if (!live || tabId !== current.tabId) {
       respond(undefined);
       return false;
     }
-    const { segment, nextKey } = current.store.startSegment();
+    const { segment, nextKey } = current.store.startSegment(message.resume === true ? current.joined.get(tabId) : undefined);
+    current.joined.set(tabId, segment);
     respond({ segment, nextKey, startedAt: current.startedAt, intervalMs: current.intervalMs, includeText: current.includeText });
     return false;
   }
-  respond({ ok: ours && current.store.add(message.segment, message.frame, message.elements) });
+  // A joined document waiting in the background (or for its resume answer) keeps running; nothing of it is taken.
+  const ok = live && ((tabId === current.tabId && current.store.add(message.segment, message.frame, message.elements))
+    || current.joined.get(tabId) === message.segment);
+  respond({ ok } satisfies TrackFrameReply);
   return false;
 });
 
@@ -707,7 +722,7 @@ async function handleHost(input: unknown): Promise<void> {
       return;
     }
     case 'record.start': {
-      const startedAt = performance.timeOrigin + performance.now();
+      const startedAt = trackTime();
       const asked = port;
       try {
         await startTrack(message, startedAt, () => port === asked && connected);

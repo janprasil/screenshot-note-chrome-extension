@@ -209,7 +209,7 @@ class FakePort {
   }
 }
 
-class FakeMessageChannel {
+export class FakeMessageChannel {
   port1 = new FakePort();
   port2 = new FakePort();
   constructor() {

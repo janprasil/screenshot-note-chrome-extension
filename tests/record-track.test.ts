@@ -208,7 +208,7 @@ function scrollingPage(durationMs: number) {
     ];
     return all.filter(([, [, y, , h]]) => y + h > scrollY && y < scrollY + viewport.height);
   };
-  const store = new TrackStore(150);
+  const store = new TrackStore(150, true);
   const { segment, nextKey } = store.startSegment();
   const d = new TrackDiffer<El>(segment, nextKey, 150, (element) => ({ selector: `#${element.id}`, tag: 'li', text: `Row text of ${element.id}` }));
   const expected = new Map<number, Array<[El, TrackRect]>>();
@@ -361,7 +361,8 @@ test('the track follows the active tab of its window: the old segment ends hidde
   await fromContent(bg, { type: 'record-join' });
   await fromContent(bg, { type: 'record-frame', segment: 0, frame: { t: 0, segment: 0, scroll: [0, 0] }, elements: {} });
   bg.chrome.tabs.onActivated.fire({ tabId: 2, windowId: 1 });
-  assert.deepEqual(bg.chrome.tabs.messages.slice(-2), [{ tabId: 1, message: { type: 'record-stop' } }, { tabId: 2, message: { type: 'record-start' } }]);
+  await tick();
+  assert.deepEqual(bg.chrome.tabs.messages.at(-1), { tabId: 2, message: { type: 'record-start' } });
   assert.equal((await fromContent(bg, { type: 'record-join' }, content(2))).segment, 1);
   bg.port.onMessage.fire({ type: 'record.stop', id: 'r' });
   await tick();
@@ -388,4 +389,101 @@ test('geometry from the page: only the PageGeometry fields as numbers; the track
   const payload = { ...geometry, visualViewport: { note: 'ž'.repeat(300_000) } };
   for (let i = 0; i < 20; i++) store.add(segment, { t: i * 150, segment, scroll: [0, i], geometry: payload }, {});
   assert(bytes(store.track) <= MAX_TRACK_BYTES, `${bytes(store.track)} bytes`);
+});
+
+const twoTabs = () => [{ id: 1, focused: true, left: 0, top: 0, width: 1200, height: 800, tabs: [
+  { id: 1, windowId: 1, active: true, url: 'https://a.example.com/', title: 'A' },
+  { id: 2, windowId: 1, active: false, url: 'https://b.example.com/', title: 'B' },
+] }];
+
+test('back on a tab tracked before: the same keys, a hidden frame in between and a full frame after', async () => {
+  const bg = await loadBackground({ settings: app, windows: twoTabs() });
+  bg.port.onMessage.fire({ type: 'record.start', id: 'r' });
+  await tick();
+  await fromContent(bg, { type: 'record-join' });
+  const full = { scroll: [0, 0], rects: { e1: [0, 0, 10, 10] } };
+  await fromContent(bg, { type: 'record-frame', segment: 0, frame: { t: 0, segment: 0, ...full }, elements: { e1: { selector: 'h1', tag: 'h1' } } });
+
+  bg.chrome.tabs.onActivated.fire({ tabId: 2, windowId: 1 });
+  await tick();
+  assert.deepEqual(bg.chrome.tabs.messages.at(-1), { tabId: 2, message: { type: 'record-start' } });
+  assert(!bg.chrome.tabs.messages.some((m) => m.tabId === 1 && m.message.type === 'record-stop'), 'tab A keeps its keys');
+  // A's own hidden frame comes late; A keeps running, nothing is taken.
+  assert.deepEqual(await fromContent(bg, { type: 'record-frame', segment: 0, frame: { t: 30, segment: 0, hidden: true }, elements: {} }), { ok: true });
+  const b = await fromContent(bg, { type: 'record-join' }, content(2));
+  assert.deepEqual([b.segment, b.nextKey], [1, 2]);
+  await fromContent(bg, { type: 'record-frame', segment: 1, frame: { t: 100, segment: 1, scroll: [0, 0], rects: { e2: [0, 0, 5, 5] } }, elements: { e2: { selector: 'p', tag: 'p' } } }, content(2));
+
+  // Back on A: its document resumes. B's segment came in between, so the number grows, the keys stay.
+  bg.chrome.tabs.onActivated.fire({ tabId: 1, windowId: 1 });
+  await tick();
+  assert.deepEqual(bg.chrome.tabs.messages.at(-1), { tabId: 1, message: { type: 'record-start' } });
+  const back = await fromContent(bg, { type: 'record-join', resume: true });
+  assert.deepEqual([back.segment, back.nextKey], [2, 3]);
+  assert.deepEqual(await fromContent(bg, { type: 'record-frame', segment: 2, frame: { t: 200, segment: 2, ...full }, elements: {} }), { ok: true });
+  bg.port.onMessage.fire({ type: 'record.stop', id: 'r' });
+  await tick();
+  const { track } = bg.sent.at(-1);
+  assert(validateTrack(track));
+  assert.deepEqual(track.frames.map((f: any) => [f.segment, f.hidden ?? Object.keys(f.rects ?? {})]),
+    [[0, ['e1']], [0, true], [1, ['e2']], [1, true], [2, ['e1']]]);
+  assert.deepEqual(Object.keys(track.elements), ['e1', 'e2']);
+  assert.deepEqual(bg.chrome.tabs.messages.filter((m) => m.message.type === 'record-stop').map((m) => m.tabId).sort(), [1, 2], 'stop reaches every joined tab');
+});
+
+test('back on the tab when no other document joined: the same segment, like the ADR fixture', async () => {
+  const bg = await loadBackground({ settings: app, windows: twoTabs() });
+  bg.port.onMessage.fire({ type: 'record.start', id: 'r' });
+  await tick();
+  await fromContent(bg, { type: 'record-join' });
+  const full = { scroll: [0, 0], rects: { e1: [0, 0, 10, 10] } };
+  await fromContent(bg, { type: 'record-frame', segment: 0, frame: { t: 0, segment: 0, ...full }, elements: { e1: { selector: 'h1', tag: 'h1' } } });
+  // Tab B has no content script (chrome://, Web Store): it never joins.
+  bg.chrome.tabs.onActivated.fire({ tabId: 2, windowId: 1 });
+  await tick();
+  bg.chrome.tabs.onActivated.fire({ tabId: 1, windowId: 1 });
+  await tick();
+  // The page may send its first frame before the resume answer arrives.
+  assert.deepEqual(await fromContent(bg, { type: 'record-frame', segment: 0, frame: { t: 300, segment: 0, ...full }, elements: {} }), { ok: true });
+  const back = await fromContent(bg, { type: 'record-join', resume: true });
+  assert.equal(back.segment, 0);
+  bg.port.onMessage.fire({ type: 'record.stop', id: 'r' });
+  await tick();
+  assert.deepEqual(bg.sent.at(-1).track.frames.map((f: any) => [f.segment, f.hidden ?? Object.keys(f.rects ?? {})]),
+    [[0, ['e1']], [0, true], [0, ['e1']]]);
+});
+
+test('closing the tracked tab ends the track also when Chrome activates the next tab first', async () => {
+  const windows = twoTabs();
+  const bg = await loadBackground({ settings: app, windows });
+  bg.port.onMessage.fire({ type: 'record.start', id: 'r' });
+  await tick();
+  await fromContent(bg, { type: 'record-join' });
+  await fromContent(bg, { type: 'record-frame', segment: 0, frame: { t: 5, segment: 0, scroll: [0, 0] }, elements: {} });
+  windows[0].tabs.shift();
+  bg.chrome.tabs.onActivated.fire({ tabId: 2, windowId: 1 });
+  bg.chrome.tabs.onRemoved.fire(1);
+  await tick();
+  assert.equal(await fromContent(bg, { type: 'record-join' }, content(2)), undefined, 'the track did not move to the next tab');
+  assert.equal(bg.local.data.recordTrack, undefined);
+  bg.port.onMessage.fire({ type: 'record.stop', id: 'r' });
+  await tick();
+  assert.deepEqual(bg.sent.at(-1).track.frames, [{ t: 5, segment: 0, scroll: [0, 0] }]);
+});
+
+test('a tracked tab dragged to another window: the track follows tabs of its new window only', async () => {
+  const windows = [...twoTabs(), { id: 2, focused: false, left: 0, top: 0, width: 800, height: 600, tabs: [
+    { id: 3, windowId: 2, active: true, url: 'https://c.example.com/', title: 'C' },
+  ] }];
+  const bg = await loadBackground({ settings: app, windows });
+  bg.port.onMessage.fire({ type: 'record.start', id: 'r' });
+  await tick();
+  const [dragged] = windows[0].tabs.splice(0, 1);
+  windows[1].tabs.push({ ...dragged, windowId: 2 });
+  bg.chrome.tabs.onActivated.fire({ tabId: 2, windowId: 1 });
+  await tick();
+  assert.notDeepEqual(bg.chrome.tabs.messages.at(-1), { tabId: 2, message: { type: 'record-start' } }, 'the old window is not followed');
+  bg.chrome.tabs.onActivated.fire({ tabId: 3, windowId: 2 });
+  await tick();
+  assert.deepEqual(bg.chrome.tabs.messages.at(-1), { tabId: 3, message: { type: 'record-start' } });
 });

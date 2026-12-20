@@ -4,8 +4,8 @@ import { collectElements, pageGeometry } from './lib/elements.ts';
 import { CHANNEL_ACK, CHANNEL_HELLO, CHANNEL_READY, isChannelMessage, isNetworkEntry, type ChannelConfig } from './lib/page-channel.ts';
 import { MAX_BUFFER_CHARS, entrySize, sanitizePageEntry } from './lib/page-entry.ts';
 import { RingBuffer } from './lib/ring-buffer.ts';
-import { isTrackSession, startPageTrack, type TrackSession } from './lib/track-page.ts';
-import { TRACK_FLAG } from './lib/track.ts';
+import { isTrackSession, startPageTrack, type PageTrack } from './lib/track-page.ts';
+import { TRACK_FLAG, type ElementDescription, type TrackFrame } from './lib/track.ts';
 import type { HostState, PageEntry, PageInfo, RecordingState } from './lib/types.ts';
 
 export interface CollectRequest {
@@ -22,6 +22,24 @@ export interface RecorderStatusRequest {
 /** The worker asks this document to join or leave the element track (record.*). */
 export interface TrackRequest {
   type: 'record-start' | 'record-stop';
+}
+
+/** This document asks to join the track; `resume` when its track still runs (its tab is active again). Answer: TrackSession. */
+export interface TrackJoinRequest {
+  type: 'record-join';
+  resume?: true;
+}
+
+export interface TrackFrameMessage {
+  type: 'record-frame';
+  segment: number;
+  frame: TrackFrame;
+  elements: Record<string, ElementDescription>;
+}
+
+/** False: the document is no longer part of the track and stops. */
+export interface TrackFrameReply {
+  ok: boolean;
 }
 
 export interface CollectResponse {
@@ -134,25 +152,34 @@ chrome.storage.local.get(['settings', 'host', 'disclosureSeen', TRACK_FLAG]).the
 
 // ---------- element track ----------
 
-let track: { session: TrackSession; stop: () => void } | undefined;
+let track: PageTrack | undefined;
+// A join waiting for the worker: the storage flag and record-start may both ask while the page loads.
+let joining: Promise<void> | undefined;
 
-/** Asks the worker for a track session; it answers only for the top frame of the tracked tab. */
-async function joinTrack(): Promise<void> {
-  if (window.top !== window) return;
-  const session = await chrome.runtime.sendMessage({ type: 'record-join' }).catch(() => undefined);
-  if (!isTrackSession(session)) return;
-  stopTrack();
-  const stop = startPageTrack(session, (frame, elements) => {
-    void chrome.runtime.sendMessage({ type: 'record-frame', segment: session.segment, frame, elements })
-      .then((reply) => { if ((reply as { ok?: boolean } | undefined)?.ok !== true) stopTrack(session); })
-      .catch(() => stopTrack(session));
-  });
-  track = { session, stop };
+function joinTrack(): Promise<void> {
+  joining ??= askToJoin().finally(() => (joining = undefined));
+  return joining;
 }
 
-/** Stops the track; with a session only when it is still the current one. */
-function stopTrack(session?: TrackSession): void {
-  if (!track || (session && track.session !== session)) return;
+/** Asks the worker for a track session; it answers only for the top frame of the tracked tab. */
+async function askToJoin(): Promise<void> {
+  if (window.top !== window) return;
+  const request: TrackJoinRequest = track ? { type: 'record-join', resume: true } : { type: 'record-join' };
+  const session = await chrome.runtime.sendMessage(request).catch(() => undefined);
+  if (!isTrackSession(session)) return stopTrack();
+  if (track) return track.resume(session);
+  const started: PageTrack = startPageTrack(session, (frame, elements) => {
+    const message: TrackFrameMessage = { type: 'record-frame', segment: frame.segment, frame, elements };
+    void chrome.runtime.sendMessage(message)
+      .then((reply: TrackFrameReply | undefined) => { if (reply?.ok !== true) stopTrack(started); })
+      .catch(() => stopTrack(started));
+  });
+  track = started;
+}
+
+/** Stops the track; with a track only when it is still the current one. */
+function stopTrack(which?: PageTrack): void {
+  if (!track || (which && track !== which)) return;
   track.stop();
   track = undefined;
 }

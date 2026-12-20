@@ -33,6 +33,7 @@ Load the build via `chrome://extensions` → Developer mode → Load unpacked. E
 # host.pid exists only while the host runs, so the signal never hits another process.
 kill -USR1 "$(cat ~/Downloads/screenshot-note-dev/host.pid)"
 ls ~/Downloads/screenshot-note-dev       # capture-*.json and capture-*.har
+kill -USR2 "$(cat ~/Downloads/screenshot-note-dev/host.pid)"   # start an element track, again to stop: record-*.json
 ```
 
 `SN_BODIES=1` in the host environment asks for bodies (the popup switch "Record response bodies" must be on). The real app installs its own host manifest under the same name and replaces the dev one.

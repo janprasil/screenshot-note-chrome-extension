@@ -144,6 +144,7 @@ While the app records a video of a browser window, the extension streams where p
 - Every new document that joins the track (navigation, restore from the back/forward cache, the first visit of another tab) starts a new `segment` (+1). Its first frame is full and keys do not carry over.
 - A hidden tab (`visibilitychange`, `pagehide`, another tab of the window active) sends `hidden: true`, which resets the state; the next frame is full. A document whose tab is active again keeps its keys: it stays in its segment when no other document joined meanwhile, otherwise it continues under the next segment number (segments never decrease), and the dictionary keeps the segment where the element was first seen.
 - Limits: at most 5 000 elements in the dictionary and 4 MiB (UTF-8) per track. Over the limit the extension drops new elements (and their rects) or, after the first frame that does not fit, all further frames, and counts them in `trimmed`. The model of 60 s of constant scrolling of `docs/test-pages/record-track.html` in `tests/record-track.test.ts` gives about 70 KB.
+- `docs/test-pages/record-track.html` describes a manual check of the track against the real rects with the dev host (`kill -USR2`).
 - `docs/fixtures/record-track.json` is a copy of the ADR fixture; `record-result.json` and `record-error.json` are generated like the other fixtures.
 
 ## Bundle

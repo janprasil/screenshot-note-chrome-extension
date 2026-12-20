@@ -14,6 +14,26 @@
 </style>
 </head>
 <body>
+<!--
+  Manual check that the track matches the real element rects (issue: within 1 px), without the Mac app:
+  1. Load dist-local/ and the dev host (README, "End-to-end without the Mac app"), open this page and keep it the active tab, with the window visible (a covered window counts as hidden).
+  2. kill -USR2 the host to start a track, click "Scroll continuously" and "Move Save every 2 s", wait, stop both,
+     wait a second, then kill -USR2 again. The track is in ~/Downloads/screenshot-note-dev/record-*.json.
+  3. Paste the track into the page's DevTools console as `track = …` and run the snippet below. It replays the frames
+     of the last segment and compares the last state of every key with getBoundingClientRect() + scroll now.
+     Every row must show 0 or at most 1 in `dx dy dw dh`; elements outside the viewport are not compared.
+
+  const state = {}; const last = Math.max(...track.frames.map((f) => f.segment));
+  for (const f of track.frames.filter((f) => f.segment === last)) {
+    if (f.hidden) for (const k in state) delete state[k];
+    for (const k of f.gone ?? []) delete state[k];
+    Object.assign(state, f.rects);
+  }
+  console.table(Object.entries(state).map(([k, [x, y, w, h]]) => {
+    const r = document.querySelector(track.elements[k].selector).getBoundingClientRect();
+    return { k, selector: track.elements[k].selector, dx: Math.abs(r.x + scrollX - x), dy: Math.abs(r.y + scrollY - y), dw: Math.abs(r.width - w), dh: Math.abs(r.height - h) };
+  }));
+-->
 <header class="top" role="banner" aria-label="Top bar">
   <strong>Element track</strong>
   <button id="scroll">Scroll continuously</button>

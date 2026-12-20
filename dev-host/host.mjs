@@ -56,8 +56,26 @@ function handle(message) {
     if (message.bundle.har) writeFileSync(`${base}.har`, JSON.stringify(message.bundle.har, null, 2), { mode: 0o600 });
     log(`saved ${base}.json`);
   }
-  if (message.type === 'capture.error') log(`error ${message.code}: ${message.message}`);
+  if (message.type === 'capture.error' || message.type === 'record.error') log(`error ${message.code}: ${message.message}`);
+  if (message.type === 'record.result') {
+    writeFileSync(join(outDir, `record-${message.id}.json`), JSON.stringify(message.track, null, 2), { mode: 0o600 });
+    log(`saved record-${message.id}.json`);
+  }
 }
+
+// The first USR2 starts an element track (record.start), the next one stops it and saves the track.
+let recording;
+process.on('SIGUSR2', () => {
+  if (recording) {
+    log(`-> record.stop ${recording}`);
+    send({ type: 'record.stop', id: recording });
+    recording = undefined;
+    return;
+  }
+  recording = `${Date.now()}-${++counter}`;
+  log(`-> record.start ${recording}`);
+  send({ type: 'record.start', id: recording });
+});
 
 process.on('SIGUSR1', () => {
   const id = `${Date.now()}-${++counter}`;

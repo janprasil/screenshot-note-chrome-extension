@@ -59,9 +59,7 @@ export function startPageTrack(session: TrackSession, send: (frame: TrackFrame, 
     if (stopped) return;
     let changed = false;
     try {
-      const geometry: Record<string, unknown> = { ...pageGeometry() };
-      delete geometry.scrollX;
-      delete geometry.scrollY;
+      const { scrollX: _x, scrollY: _y, ...geometry } = pageGeometry();
       const result = differ.sample(now(), [roundTrack(window.scrollX), roundTrack(window.scrollY)], geometry, measure());
       if (result) {
         send(result.frame, result.elements);

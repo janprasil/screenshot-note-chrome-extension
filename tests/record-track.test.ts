@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseHostMessage, recordError, recordResult } from '../src/lib/messages.ts';
 import {
-  MAX_FRAME_ELEMENTS, MAX_TRACK_BYTES, MAX_TRACK_ELEMENTS, TrackDiffer, TrackStore, validateTrack,
+  MAX_FRAME_ELEMENTS, MAX_TRACK_BYTES, MAX_TRACK_ELEMENTS, TrackDiffer, TrackStore, validFrame, validateTrack,
   type ElementDescription, type Track, type TrackRect,
 } from '../src/lib/track.ts';
 import { RUNNING_APP, loadBackground } from './fake-chrome.ts';
@@ -366,4 +366,26 @@ test('the track follows the active tab of its window: the old segment ends hidde
   bg.port.onMessage.fire({ type: 'record.stop', id: 'r' });
   await tick();
   assert.equal(bg.sent.at(-1).track.frames[1].hidden, true);
+});
+
+test('geometry from the page: only the PageGeometry fields as numbers; the track stays within 4 MiB of UTF-8', () => {
+  const viewport = { offsetLeft: 0, offsetTop: 0, scale: 1, width: 1000, height: 700 };
+  const frame = (geo: unknown) => ({ t: 0, segment: 0, scroll: [0, 0], geometry: geo });
+  assert(validFrame(frame({ ...geometry, visualViewport: viewport })));
+  assert(validFrame(frame({ innerWidth: 800 })), 'a changed subset');
+  for (const bad of [
+    { ...geometry, extra: 1 },
+    { ...geometry, innerWidth: '800' },
+    { ...geometry, scrollY: 10 },
+    { ...geometry, visualViewport: { ...viewport, note: 1 } },
+    { ...geometry, visualViewport: { ...viewport, scale: 'x' } },
+    { ...geometry, visualViewport: { deep: { deeper: 'ž'.repeat(10) } } },
+  ]) assert.equal(validFrame(frame(bad)), false, JSON.stringify(bad));
+
+  // A compromised page sends big non-ASCII geometry: none of it may reach the track.
+  const store = new TrackStore(150, true);
+  const { segment } = store.startSegment();
+  const payload = { ...geometry, visualViewport: { note: 'ž'.repeat(300_000) } };
+  for (let i = 0; i < 20; i++) store.add(segment, { t: i * 150, segment, scroll: [0, i], geometry: payload }, {});
+  assert(bytes(store.track) <= MAX_TRACK_BYTES, `${bytes(store.track)} bytes`);
 });

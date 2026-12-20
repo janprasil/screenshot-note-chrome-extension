@@ -1,5 +1,6 @@
 // Element track during a video recording (ADR 0007, docs/PROTOCOL.md "Recording"). No DOM here: the content script
 // measures rects (lib/track-page.ts), TrackDiffer turns them into delta frames, TrackStore in the worker collects them.
+import type { PageGeometry } from './types.ts';
 
 export const TRACK_FORMAT = 'screenshot-note-track';
 /** Key in local storage while a track runs: a newly loaded document asks the worker whether it is the tracked tab. */
@@ -36,7 +37,9 @@ export interface ElementDescription {
 export type TrackElement = ElementDescription & { segment: number };
 
 /** PageGeometry without scrollX/scrollY. */
-export type TrackGeometry = Record<string, unknown>;
+export type TrackGeometry = Omit<PageGeometry, 'scrollX' | 'scrollY'>;
+const GEOMETRY_KEYS = ['screenX', 'screenY', 'outerWidth', 'outerHeight', 'innerWidth', 'innerHeight', 'devicePixelRatio', 'visualViewport'];
+const VIEWPORT_KEYS = ['offsetLeft', 'offsetTop', 'scale', 'width', 'height'];
 
 export interface TrackFrame {
   t: number;
@@ -224,7 +227,7 @@ export class TrackStore {
   }
 
   private push(frame: TrackFrame, elements: Array<[string, TrackElement]>): void {
-    const size = JSON.stringify(frame).length + 1 + elements.reduce((sum, [key, element]) => sum + utf8(JSON.stringify({ [key]: element })), 0);
+    const size = utf8(JSON.stringify(frame)) + 1 + elements.reduce((sum, [key, element]) => sum + utf8(JSON.stringify({ [key]: element })), 0);
     if (this.full || this.bytes + size > MAX_TRACK_BYTES) {
       this.full = true;
       this.track.trimmed.frames++;
@@ -254,12 +257,19 @@ function validRect(value: unknown): value is TrackRect {
   return Array.isArray(value) && value.length === 4 && value.every(finite) && value[2] >= 0 && value[3] >= 0;
 }
 
+/** Only the PageGeometry fields, all numbers: the page must not pass anything else to the host. */
+function validGeometry(value: unknown): value is TrackGeometry {
+  return isRecord(value) && Object.entries(value).every(([key, field]) => GEOMETRY_KEYS.includes(key) && (key === 'visualViewport'
+    ? isRecord(field) && Object.entries(field).every(([name, number]) => VIEWPORT_KEYS.includes(name) && finite(number))
+    : finite(field)));
+}
+
 /** One frame in the shape of the contract; keys are checked against the dictionary by validateTrack. */
 export function validFrame(value: unknown): value is TrackFrame {
   if (!isRecord(value) || !count(value.t) || !count(value.segment)) return false;
   if (value.hidden !== undefined) return value.hidden === true && Object.keys(value).length === 3;
   if (value.scroll !== undefined && !(Array.isArray(value.scroll) && value.scroll.length === 2 && value.scroll.every(finite))) return false;
-  if (value.geometry !== undefined && !(isRecord(value.geometry) && Object.values(value.geometry).every((field) => finite(field) || isRecord(field)))) return false;
+  if (value.geometry !== undefined && !validGeometry(value.geometry)) return false;
   if (value.rects !== undefined && !(isRecord(value.rects) && Object.entries(value.rects).length <= MAX_FRAME_ELEMENTS
     && Object.entries(value.rects).every(([key, rect]) => KEY.test(key) && validRect(rect)))) return false;
   if (value.gone !== undefined && !(Array.isArray(value.gone) && value.gone.every((key) => typeof key === 'string' && KEY.test(key)))) return false;

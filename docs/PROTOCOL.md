@@ -44,10 +44,12 @@ Extension → host:
 
 | type | fields | meaning |
 |---|---|---|
-| `hello` | `protocol`, `extensionVersion`, `browser`, `features?` | sent after connecting; `features` contains `"session"` |
+| `hello` | `protocol`, `extensionVersion`, `browser`, `features?` | sent after connecting; `features` is `["session", "record"]` |
 | `pong` | `id`, `protocol`, `enabled`, `recording?` | reply to `ping`; `recording` says whether anything is recorded right now |
 | `capture.result` | `id`, `bundle` | result, format below |
 | `capture.error` | `id`, `code`, `message` | `disabled` (nothing recorded right now; before the first-run notice is confirmed the message says so), `no-tab`, `too-large`, `internal` |
+| `record.result` | `id`, `track` | reply to `record.stop`, see [Recording](#recording) |
+| `record.error` | `id`, `code`, `message` | codes as `capture.error`; can also come right after `record.start` |
 
 Host → extension:
 
@@ -58,6 +60,8 @@ Host → extension:
 | `capture.request` | `id`, `policy?`, `target?` | asks for context |
 | `session.start` | `session` | a session is open in the app |
 | `session.end` | `session` | the session was saved or discarded |
+| `record.start` | `id`, `target?`, `policy?`, `intervalMs?` | start the element track of a video recording |
+| `record.stop` | `id` | end it and send `record.result` |
 
 The message shapes live in `src/lib/messages.ts` (`HostToExtension`, `ExtensionToHost`, `CaptureErrorCode`). The extension connects only after a host `hello` with the same `protocol`; until then it ignores the host's other messages. A `hello` with another `protocol` is reported in the popup (which side to update) and nothing is recorded. A malformed message is dropped.
 
@@ -106,6 +110,41 @@ Bodies are redacted by key in JSON, form-urlencoded and multipart (per field, fi
 The reply should arrive within 300 ms. The app waits at most 1 s and then saves the screenshot without context.
 
 The app sends the request to every connected browser with `protocol` 1. It accepts only a bundle whose `page.geometry` (`screenX`, `screenY`, `outerHeight` scaled by `windowBounds.width / outerWidth`) matches `windowBounds` within 8 points, and treats other replies as declines. A bundle without `geometry` is rejected when `windowBounds` was given.
+
+### Recording
+
+While the app records a video of a browser window, the extension streams where page elements are, so a video annotation can stick to an element (ADR 0007 in the `screenshot-note-project` repository). The protocol stays 1: the extension announces the feature `record` in its `hello`, and the app sends `record.*` only to a connection that announced it. An older app never sends them and gets the video context through `capture.request` as before (the context of a video always comes that way, also from new apps). An older extension drops `record.*` as unknown messages.
+
+- `record.start { id, target?, policy?, intervalMs? }`: `target` and `policy` as in `capture.request`. The extension tracks the active tab of the target window and follows it when another tab of that window becomes active. `intervalMs` defaults to 150 and is clamped to 50–1000.
+- `record.stop { id }` → `record.result { id, track }`. A `record.stop` with an unknown `id` (never started, replaced, dropped) gets `record.error` `disabled`.
+- `record.error { id, code, message }`: `disabled` (nothing is recorded right now, or the policy has `includeElements: false`), `no-tab`, `internal`. After `record.start` it comes right away; the extension never sends `too-large`, it trims the track instead.
+- One track at a time: a new `record.start` replaces the running track (the old one is discarded without a reply). A lost connection, a new `hello` or recording switched off in the extension discard it too. A closed tab ends it; `record.stop` then returns what was recorded until then.
+- `includeElementText: false` leaves `text` and `name` out of the track, like the screenshot map.
+- The app sends `record.start` when the recording starts (before the countdown) and `record.stop` after it ends, and waits at most 2 s for `record.result`.
+
+```jsonc
+{
+  "format": "screenshot-note-track", "version": 1,
+  "intervalMs": 150,
+  "elements": { "e1": { "selector", "tag", "role?", "name?", "text?", "segment": 0 } },
+  "frames": [
+    { "t": 0, "segment": 0, "scroll": [x, y], "geometry": { /* PageGeometry without scrollX/Y */ },
+      "rects": { "e1": [x, y, w, h] }, "gone": ["e2"] },
+    { "t": 5200, "segment": 0, "hidden": true }
+  ],
+  "trimmed": { "frames": 0, "elements": 0 }
+}
+```
+
+- `t`: whole milliseconds since the extension received `record.start` (`performance.timeOrigin + performance.now()` of the worker and the page), never decreasing.
+- A rect is in CSS pixels of the document (`getBoundingClientRect` plus scroll), one decimal. Scrolling therefore changes only `scroll` and the elements that really move (sticky, fixed, inner scrolling).
+- A frame is a delta against the previous state of its segment: `rects` sets, `gone` removes. `geometry` comes on the first frame of a segment and when it changes, `scroll` only when it changes. A frame is made only on a change and at most once per `intervalMs` (scroll and resize listeners, `ResizeObserver`, `IntersectionObserver`, `MutationObserver` on style and class, a check every second without events; the DOM is never walked per frame).
+- Keys match `^e[1-9][0-9]{0,5}$`, come from a `WeakMap<Element, string>` and the counter never restarts within a track: the same element keeps its key. `selector`, `tag`, `role`, `name` and `text` are computed once, at first sight, as in the screenshot map.
+- `rects` holds only elements intersecting the viewport, at most 300 per frame, chosen as for the screenshot map (without the occlusion check). An element that leaves the viewport goes to `gone`.
+- Every document that joins the track (navigation, restore from the back/forward cache, another active tab) starts a new `segment` (+1). Its first frame is full and keys do not carry over.
+- A hidden tab (`visibilitychange`, `pagehide`) sends `hidden: true`, which resets the state; the next frame is full.
+- Limits: at most 5 000 elements in the dictionary and 4 MiB (UTF-8) per track. Over the limit the extension drops new elements (and their rects) or, after the first frame that does not fit, all further frames, and counts them in `trimmed`. The model of 60 s of constant scrolling of `docs/test-pages/record-track.html` in `tests/record-track.test.ts` gives about 70 KB.
+- `docs/fixtures/record-track.json` is a copy of the ADR fixture; `record-result.json` and `record-error.json` are generated like the other fixtures.
 
 ## Bundle
 

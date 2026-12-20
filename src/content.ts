@@ -4,6 +4,8 @@ import { collectElements, pageGeometry } from './lib/elements.ts';
 import { CHANNEL_ACK, CHANNEL_HELLO, CHANNEL_READY, isChannelMessage, isNetworkEntry, type ChannelConfig } from './lib/page-channel.ts';
 import { MAX_BUFFER_CHARS, entrySize, sanitizePageEntry } from './lib/page-entry.ts';
 import { RingBuffer } from './lib/ring-buffer.ts';
+import { isTrackSession, startPageTrack, type TrackSession } from './lib/track-page.ts';
+import { TRACK_FLAG } from './lib/track.ts';
 import type { HostState, PageEntry, PageInfo, RecordingState } from './lib/types.ts';
 
 export interface CollectRequest {
@@ -15,6 +17,11 @@ export interface CollectRequest {
 
 export interface RecorderStatusRequest {
   type: 'recorder-status';
+}
+
+/** The worker asks this document to join or leave the element track (record.*). */
+export interface TrackRequest {
+  type: 'record-start' | 'record-stop';
 }
 
 export interface CollectResponse {
@@ -118,10 +125,42 @@ function withoutBodies(entry: PageEntry): PageEntry {
   return rest;
 }
 
-chrome.storage.local.get(['settings', 'host', 'disclosureSeen']).then((values) => {
+chrome.storage.local.get(['settings', 'host', 'disclosureSeen', TRACK_FLAG]).then(({ [TRACK_FLAG]: tracking, ...values }) => {
   // A change that arrived before the first read is newer and wins.
   stored = { ...values, ...stored };
   applyState();
+  if (tracking === true) void joinTrack();
+});
+
+// ---------- element track ----------
+
+let track: { session: TrackSession; stop: () => void } | undefined;
+
+/** Asks the worker for a track session; it answers only for the top frame of the tracked tab. */
+async function joinTrack(): Promise<void> {
+  if (window.top !== window) return;
+  const session = await chrome.runtime.sendMessage({ type: 'record-join' }).catch(() => undefined);
+  if (!isTrackSession(session)) return;
+  stopTrack();
+  const stop = startPageTrack(session, (frame, elements) => {
+    void chrome.runtime.sendMessage({ type: 'record-frame', segment: session.segment, frame, elements })
+      .then((reply) => { if ((reply as { ok?: boolean } | undefined)?.ok !== true) stopTrack(session); })
+      .catch(() => stopTrack(session));
+  });
+  track = { session, stop };
+}
+
+/** Stops the track; with a session only when it is still the current one. */
+function stopTrack(session?: TrackSession): void {
+  if (!track || (session && track.session !== session)) return;
+  track.stop();
+  track = undefined;
+}
+
+// A page restored from the back/forward cache rejoins as a new segment.
+globalThis.addEventListener?.('pageshow', (event) => {
+  if (!(event as PageTransitionEvent).persisted) return;
+  void chrome.storage.local.get(TRACK_FLAG).then((values) => { if (values[TRACK_FLAG] === true) void joinTrack(); });
 });
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local' || (!changes.settings && !changes.host && !changes.disclosureSeen)) return;
@@ -140,8 +179,16 @@ function safeElements(includeText: boolean): ReturnType<typeof collectElements> 
   }
 }
 
-chrome.runtime.onMessage.addListener((message: CollectRequest | RecorderStatusRequest, _sender, respond) => {
+chrome.runtime.onMessage.addListener((message: CollectRequest | RecorderStatusRequest | TrackRequest, _sender, respond) => {
   if (window.top !== window) return false;
+  if (message?.type === 'record-start') {
+    void joinTrack();
+    return false;
+  }
+  if (message?.type === 'record-stop') {
+    stopTrack();
+    return false;
+  }
   if (message?.type === 'recorder-status') {
     respond({ connected });
     return false;

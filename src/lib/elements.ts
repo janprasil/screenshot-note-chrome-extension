@@ -23,13 +23,7 @@ export function collectElements(includeText: boolean): ElementInfo[] {
   const result: ElementInfo[] = [];
   const width = window.innerWidth;
   const height = window.innerHeight;
-  const isUnique = (selector: string) => {
-    try {
-      return document.querySelectorAll(selector).length === 1;
-    } catch {
-      return false;
-    }
-  };
+  const isUnique = uniqueInDocument;
 
   // Zakrytí jiným prvkem (otevřený modal): jen do rozpočtu dotazů, pak se už nefiltruje.
   let budget = MAX_HIT_TESTS;
@@ -53,25 +47,57 @@ export function collectElements(includeText: boolean): ElementInfo[] {
     const tag = node.tagName.toLowerCase();
     if (!INTERESTING.has(tag) && !node.hasAttribute('role')) continue;
     const rect = node.getBoundingClientRect();
-    if (rect.width < MIN_SIZE || rect.height < MIN_SIZE) continue;
-    if (rect.right <= 0 || rect.bottom <= 0 || rect.left >= width || rect.top >= height) continue;
+    if (!measurable(rect, width, height)) continue;
     if ((tag === 'div' || tag === 'span') && !isMeaningfulContainer(node)) continue;
     const style = getComputedStyle(node);
-    if (style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) === 0) continue;
+    if (hiddenStyle(style)) continue;
     // elementsFromPoint prvky s pointer-events: none vynechá, jejich zakrytí nejde poznat.
     if (style.pointerEvents !== 'none' && covered(node, rect)) continue;
 
     result.push({
-      selector: selectorFor(node as unknown as SelectorNode, isUnique),
-      tag,
-      role: node.getAttribute('role') ?? undefined,
-      name: accessibleName(node),
-      text: includeText ? directText(node) : undefined,
+      ...describeElement(node, includeText, isUnique),
       rect: { x: round(rect.x), y: round(rect.y), width: round(rect.width), height: round(rect.height) },
       depth,
     });
   }
   return result;
+}
+
+/** Selector check against the live document. */
+export function uniqueInDocument(selector: string): boolean {
+  try {
+    return document.querySelectorAll(selector).length === 1;
+  } catch {
+    return false;
+  }
+}
+
+/** An element the map may contain, judged by tag, role and attributes alone (no layout). */
+export function isCandidate(node: Element): boolean {
+  const tag = node.tagName.toLowerCase();
+  if (!INTERESTING.has(tag) && !node.hasAttribute('role')) return false;
+  return (tag !== 'div' && tag !== 'span') || isMeaningfulContainer(node);
+}
+
+/** Big enough and inside the viewport. */
+export function measurable(rect: DOMRect, width: number, height: number): boolean {
+  if (rect.width < MIN_SIZE || rect.height < MIN_SIZE) return false;
+  return !(rect.right <= 0 || rect.bottom <= 0 || rect.left >= width || rect.top >= height);
+}
+
+export function hiddenStyle(style: CSSStyleDeclaration): boolean {
+  return style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) === 0;
+}
+
+/** What the map says about an element besides its rect. */
+export function describeElement(node: Element, includeText: boolean, isUnique: (selector: string) => boolean) {
+  return {
+    selector: selectorFor(node as unknown as SelectorNode, isUnique),
+    tag: node.tagName.toLowerCase(),
+    role: node.getAttribute('role') ?? undefined,
+    name: accessibleName(node),
+    text: includeText ? directText(node) : undefined,
+  };
 }
 
 interface Box { left: number; top: number; right: number; bottom: number }

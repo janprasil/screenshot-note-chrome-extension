@@ -1,7 +1,8 @@
 // Service worker: records webRequest traffic per tab and serves capture requests from the Mac app.
 import { MAX_BUNDLE_BYTES, buildFittingBundle } from './lib/capture.ts';
 import { DEFAULT_SETTINGS, MAX_SESSION_ID_CHARS, MAX_SESSIONS, NATIVE_HOST, OFF, WINDOW_TOLERANCE, effectiveSettings, isRecording, normalizePolicy, recordingState } from './lib/defaults.ts';
-import { captureError, captureResult, extensionHello, hostCompatible, parseHostMessage, pong, protocolMismatch, protocolUpdate, type CaptureErrorCode, type ExtensionToHost } from './lib/messages.ts';
+import { captureError, captureResult, extensionHello, hostCompatible, parseHostMessage, pong, protocolMismatch, protocolUpdate, recordError, recordResult, type CaptureErrorCode, type ExtensionToHost, type HostToExtension } from './lib/messages.ts';
+import { TRACK_FLAG, TrackStore } from './lib/track.ts';
 import type { HostState } from './lib/types.ts';
 import { BODY_TRUNCATED } from './lib/redact.ts';
 import { RingBuffer } from './lib/ring-buffer.ts';
@@ -48,6 +49,8 @@ const ready = (async () => {
   // them (hostKnown). Session storage is empty after a browser restart: then the app is not known to run.
   const { worker } = await chrome.storage.session.get('worker');
   if (!worker) await chrome.storage.local.set({ host: hostState() });
+  // A track does not survive the worker; pages must not keep asking for it.
+  await chrome.storage.local.remove(TRACK_FLAG);
   await chrome.storage.session.set({ worker: true });
   state = recordingState(settings, hostState());
   registerBodyListener();
@@ -88,6 +91,7 @@ function hostState(): HostState {
 function applyState(): void {
   const before = state;
   state = recordingState(settings, hostState());
+  if (!isRecording(state)) dropTrack();
   // Before the app answers, the recorder stays as the previous worker left it.
   if (hostKnown) void syncPageRecorder(!isRecording(before) && isRecording(state));
   registerBodyListener();
@@ -119,6 +123,8 @@ function setSession(id: string, open: boolean): void {
 
 /** A new hello or a lost connection: all sessions end, the app state is set anew. */
 function resetHost(running: boolean, sessionsSupported: boolean): void {
+  // The app that started a track is gone or restarted.
+  dropTrack();
   hostSessions = sessionsSupported;
   // The first answer of a new worker is always written: storage may still hold the previous worker's state.
   const changed = !hostKnown || appRunning !== running || sessions.size > 0;
@@ -219,6 +225,11 @@ async function flush(): Promise<boolean> {
 }
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  // A closed tab ends the track; record.stop still returns what was recorded.
+  if (track?.tabId === tabId) {
+    track.ended = true;
+    void chrome.storage.local.remove(TRACK_FLAG);
+  }
   tabs.delete(tabId);
   void chrome.storage.session.remove(`net:${tabId}`);
 });
@@ -461,10 +472,7 @@ function parseTarget(input: unknown): CaptureTarget | undefined {
 
 async function capture(policyInput: unknown, target?: unknown): Promise<CaptureBundle> {
   await ready;
-  if (!isRecording(state)) {
-    // Before the first-run notice is confirmed the user must confirm it, not look for a switch.
-    throw new CaptureError('disabled', disclosureSeen === true ? 'Recording is turned off in the extension.' : 'Confirm the notice in the extension window to start recording.');
-  }
+  if (!isRecording(state)) throw new CaptureError('disabled', disabledMessage());
   const policy = normalizePolicy(policyInput, state);
   const tab = await findTab(target);
   if (tab?.id === undefined) throw new CaptureError('no-tab', 'No browser tab found.');
@@ -504,6 +512,11 @@ async function capture(policyInput: unknown, target?: unknown): Promise<CaptureB
   return bundle;
 }
 
+// Before the first-run notice is confirmed the user must confirm it, not look for a switch.
+function disabledMessage(): string {
+  return disclosureSeen === true ? 'Recording is turned off in the extension.' : 'Confirm the notice in the extension window to start recording.';
+}
+
 function fallbackGeometry(tab: chrome.tabs.Tab) {
   return {
     screenX: 0,
@@ -525,6 +538,80 @@ class CaptureError extends Error {
     this.code = code;
   }
 }
+
+// ---------- element track (record.*) ----------
+
+interface TrackRecording {
+  id: string;
+  tabId: number;
+  windowId: number;
+  /** performance.timeOrigin + performance.now() when record.start arrived; frames count from it. */
+  startedAt: number;
+  intervalMs: number;
+  includeText: boolean;
+  store: TrackStore;
+  /** The tab was closed; nothing more is taken. */
+  ended: boolean;
+}
+
+let track: TrackRecording | undefined;
+// Each record.start gets a number; a start that waited while a newer one came is abandoned.
+let trackGeneration = 0;
+
+/** Discards the running track without a reply (new start, lost connection, recording switched off). */
+function dropTrack(): void {
+  if (!track) return;
+  const { tabId } = track;
+  track = undefined;
+  void chrome.tabs.sendMessage(tabId, { type: 'record-stop' }, { frameId: 0 }).catch(() => undefined);
+  void chrome.storage.local.remove(TRACK_FLAG);
+}
+
+/** Starts a track of the target window's active tab; throws CaptureError like capture. */
+async function startTrack(message: Extract<HostToExtension, { type: 'record.start' }>, startedAt: number, isCurrent: () => boolean): Promise<void> {
+  const generation = ++trackGeneration;
+  dropTrack();
+  await ready;
+  if (!isRecording(state)) throw new CaptureError('disabled', disabledMessage());
+  const policy = normalizePolicy(message.policy, state);
+  if (!policy.includeElements) throw new CaptureError('disabled', 'Elements are turned off in the capture policy.');
+  const tab = await findTab(message.target);
+  if (tab?.id === undefined) throw new CaptureError('no-tab', 'No browser tab found.');
+  if (generation !== trackGeneration || !isCurrent() || !isRecording(state)) return;
+  track = {
+    id: message.id, tabId: tab.id, windowId: tab.windowId, startedAt, intervalMs: message.intervalMs,
+    includeText: policy.includeElementText, store: new TrackStore(message.intervalMs, policy.includeElementText), ended: false,
+  };
+  await chrome.storage.local.set({ [TRACK_FLAG]: true });
+  void chrome.tabs.sendMessage(tab.id, { type: 'record-start' }, { frameId: 0 }).catch(() => undefined);
+}
+
+// The track follows the active tab of its window; the previous tab's segment ends hidden.
+chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
+  if (!track || track.ended || windowId !== track.windowId || tabId === track.tabId) return;
+  track.store.hide(performance.timeOrigin + performance.now() - track.startedAt);
+  void chrome.tabs.sendMessage(track.tabId, { type: 'record-stop' }, { frameId: 0 }).catch(() => undefined);
+  track.tabId = tabId;
+  void chrome.tabs.sendMessage(tabId, { type: 'record-start' }, { frameId: 0 }).catch(() => undefined);
+});
+
+// Content scripts of the tracked tab join (one segment per join) and send frames; any other sender gets nothing.
+chrome.runtime.onMessage.addListener((message: { type?: string; segment?: unknown; frame?: unknown; elements?: unknown }, sender, respond) => {
+  if (message?.type !== 'record-join' && message?.type !== 'record-frame') return false;
+  const current = track;
+  const ours = !!current && !current.ended && sender.id === chrome.runtime.id && sender.tab?.id === current.tabId && sender.frameId === 0;
+  if (message.type === 'record-join') {
+    if (!ours) {
+      respond(undefined);
+      return false;
+    }
+    const { segment, nextKey } = current.store.startSegment();
+    respond({ segment, nextKey, startedAt: current.startedAt, intervalMs: current.intervalMs, includeText: current.includeText });
+    return false;
+  }
+  respond({ ok: ours && current.store.add(message.segment, message.frame, message.elements) });
+  return false;
+});
 
 // ---------- native bridge ----------
 
@@ -617,6 +704,29 @@ async function handleHost(input: unknown): Promise<void> {
         const code = error instanceof CaptureError ? error.code : 'internal';
         reply(captureError(message.id, code, String((error as Error).message ?? error)));
       }
+      return;
+    }
+    case 'record.start': {
+      const startedAt = performance.timeOrigin + performance.now();
+      const asked = port;
+      try {
+        await startTrack(message, startedAt, () => port === asked && connected);
+      } catch (error) {
+        const code = error instanceof CaptureError ? error.code : 'internal';
+        if (port === asked && connected) send(recordError(message.id, code, String((error as Error).message ?? error)));
+      }
+      return;
+    }
+    case 'record.stop': {
+      // A start still looking for its tab is abandoned.
+      trackGeneration++;
+      if (track?.id !== message.id) {
+        send(recordError(message.id, 'disabled', 'No element recording with this id.'));
+        return;
+      }
+      const { store } = track;
+      dropTrack();
+      send(recordResult(message.id, store.track));
     }
   }
 }

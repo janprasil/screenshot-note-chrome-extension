@@ -19,6 +19,7 @@ This document describes what the extension records, where it keeps it and how it
 - Switching bodies off deletes all stored bodies immediately.
 - Switching recording off, the app stopping, or the end of the last session in session mode deletes all buffers immediately. After a service worker restart, restored buffers are kept until the app reports its state.
 - Entries older than the configured window are pruned on the next entry in the tab and, from session storage, when the service worker wakes up. An idle tab keeps them in memory until the worker is suspended.
+- Element track (`record.start` from the app while it records a video): only the tracked tab, only while recording is on in the extension and the policy includes elements. It holds element selectors, tags, roles, rects and, with element texts on, accessible names and texts, in the worker's memory until `record.stop`, a new start, a lost connection or recording switched off. At most 5 000 elements and 4 MiB.
 - The extension cannot run in incognito windows (`"incognito": "not_allowed"`), and incognito tabs are never exported.
 
 ## Redaction

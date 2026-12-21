@@ -19,10 +19,12 @@ Screenshot Note Context is a Manifest V3 Chrome extension. It records console, n
 
 ## Code layout
 
-- `src/background.ts`: service worker, webRequest buffer, native messaging, capture.
-- `src/content.ts`: isolated world, page entry buffer, element map.
+- `src/background.ts`: service worker, webRequest buffer, native messaging, capture, element track store (`record.*`, follows the active tab).
+- `src/content.ts`: isolated world, page entry buffer, element map, joins the element track and sends its frames.
 - `src/inject.ts`: MAIN world recorder (console, errors, fetch, XHR). Registered only while recording is on.
 - `src/lib/`: redaction, HAR, bundle assembly, ring buffer, selectors.
+- `src/lib/track.ts`: element track format, keys and delta frames (`TrackDiffer`), limits and validation in the worker (`TrackStore`).
+- `src/lib/track-page.ts`: the page side of the track: observers, throttled measuring, hidden and pagehide frames.
 - `tests/`: Node test runner with a fake `chrome` API (`tests/fake-chrome.ts`).
 - `dev-host/`: a native host for end-to-end testing without the Mac app.
 

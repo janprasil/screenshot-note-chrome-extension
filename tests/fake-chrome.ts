@@ -120,9 +120,15 @@ export function installFakeChrome(options: FakeChromeOptions = {}) {
         if (!tab) throw new Error('No tab');
         return structuredClone(tab);
       },
-      sendMessage: async (tabId: number, message: any) => (message?.type === 'recorder-status' ? options.recorderStatus?.(tabId) : options.collect?.(tabId)),
+      // Every message to a tab, in order.
+      messages: [] as Array<{ tabId: number; message: any }>,
+      async sendMessage(tabId: number, message: any) {
+        this.messages.push({ tabId, message: structuredClone(message) });
+        return message?.type === 'recorder-status' ? options.recorderStatus?.(tabId) : options.collect?.(tabId);
+      },
       query: async () => structuredClone(allTabs()),
       onRemoved: new FakeEvent(),
+      onActivated: new FakeEvent(),
       created: [] as any[],
       async create(properties: any) {
         this.created.push(properties);
@@ -203,7 +209,7 @@ class FakePort {
   }
 }
 
-class FakeMessageChannel {
+export class FakeMessageChannel {
   port1 = new FakePort();
   port2 = new FakePort();
   constructor() {

@@ -2,6 +2,7 @@
 // directions; docs/fixtures/*.json are generated from these builders and read by the Mac tests.
 import type { CaptureBundle } from './types.ts';
 import { PROTOCOL_VERSION } from './defaults.ts';
+import { parseIntervalMs, type Track } from './track.ts';
 
 /** Why a capture failed; the Mac logs the code. */
 export const CAPTURE_ERROR_CODES = ['disabled', 'no-tab', 'too-large', 'internal'] as const;
@@ -20,13 +21,20 @@ export type HostToExtension =
   | { type: 'hello'; host: HostInfo }
   | { type: 'ping'; id: string }
   | { type: 'capture.request'; id: string; policy?: unknown; target?: unknown }
-  | { type: 'session.start' | 'session.end'; session: string };
+  | { type: 'session.start' | 'session.end'; session: string }
+  | { type: 'record.start'; id: string; policy?: unknown; target?: unknown; intervalMs: number }
+  | { type: 'record.stop'; id: string };
 
 export type ExtensionToHost =
   | { type: 'hello'; protocol: number; extensionVersion: string; browser: string; features: string[] }
   | { type: 'pong'; id: string; protocol: number; enabled: boolean; recording: boolean }
   | { type: 'capture.result'; id: string; bundle: CaptureBundle }
-  | { type: 'capture.error'; id: string; code: CaptureErrorCode; message: string };
+  | { type: 'capture.error'; id: string; code: CaptureErrorCode; message: string }
+  | { type: 'record.result'; id: string; track: Track }
+  | { type: 'record.error'; id: string; code: CaptureErrorCode; message: string };
+
+/** What the extension announces in its hello, in this order. */
+export const EXTENSION_FEATURES: readonly string[] = ['session', 'record'];
 
 /** Longest request or ping ID the extension echoes back. */
 export const MAX_MESSAGE_ID_CHARS = 200;
@@ -71,6 +79,14 @@ export function parseHostMessage(input: unknown): HostToExtension | undefined {
     case 'session.start':
     case 'session.end':
       return typeof raw.session === 'string' ? { type: raw.type, session: raw.session } : undefined;
+    case 'record.start': {
+      const id = messageId(raw.id);
+      return id ? { type: 'record.start', id, policy: raw.policy, target: raw.target, intervalMs: parseIntervalMs(raw.intervalMs) } : undefined;
+    }
+    case 'record.stop': {
+      const id = messageId(raw.id);
+      return id ? { type: 'record.stop', id } : undefined;
+    }
     default:
       return undefined;
   }
@@ -94,8 +110,10 @@ export function protocolMismatch(host: HostInfo): string {
 }
 
 export const extensionHello = (extensionVersion: string, browser: string): ExtensionToHost =>
-  ({ type: 'hello', protocol: PROTOCOL_VERSION, extensionVersion, browser, features: ['session'] });
+  ({ type: 'hello', protocol: PROTOCOL_VERSION, extensionVersion, browser, features: [...EXTENSION_FEATURES] });
 export const pong = (id: string, enabled: boolean, recording: boolean): ExtensionToHost =>
   ({ type: 'pong', id, protocol: PROTOCOL_VERSION, enabled, recording });
 export const captureResult = (id: string, bundle: CaptureBundle): ExtensionToHost => ({ type: 'capture.result', id, bundle });
 export const captureError = (id: string, code: CaptureErrorCode, message: string): ExtensionToHost => ({ type: 'capture.error', id, code, message });
+export const recordResult = (id: string, track: Track): ExtensionToHost => ({ type: 'record.result', id, track });
+export const recordError = (id: string, code: CaptureErrorCode, message: string): ExtensionToHost => ({ type: 'record.error', id, code, message });

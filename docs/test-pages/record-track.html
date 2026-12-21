@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Screenshot Note: element track test</title>
+<style>
+  /* Sharp edges and fixed sizes make an offset of a pixel visible in the video. */
+  body { margin: 0; font: 14px -apple-system, sans-serif; background: #fff; }
+  header.top { position: sticky; top: 0; z-index: 1; height: 60px; background: #222; color: #fff; display: flex; align-items: center; gap: 12px; padding: 0 16px; }
+  #mover { position: absolute; left: 500px; top: 400px; width: 100px; height: 40px; }
+  #list { list-style: none; margin: 0; padding: 40px 20px; }
+  #list li { height: 80px; margin-bottom: 20px; background: #39f; outline: 1px solid #000; color: #fff; display: flex; align-items: center; padding-left: 16px; }
+  #list li:nth-child(odd) { background: #2a2; }
+</style>
+</head>
+<body>
+<!--
+  Manual check that the track matches the real element rects (issue: within 1 px), without the Mac app:
+  1. Load dist-local/ and the dev host (README, "End-to-end without the Mac app"), open this page and keep it the active tab, with the window visible (a covered window counts as hidden).
+  2. kill -USR2 the host to start a track, click "Scroll continuously" and "Move Save every 2 s", wait, stop both,
+     wait a second, then kill -USR2 again. The track is in ~/Downloads/screenshot-note-dev/record-*.json.
+  3. Paste the track into the page's DevTools console as `track = …` and run the snippet below. It replays the frames
+     of the last segment and compares the last state of every key with getBoundingClientRect() + scroll now.
+     Every row must show 0 or at most 1 in `dx dy dw dh`; elements outside the viewport are not compared.
+
+  const state = {}; const last = Math.max(...track.frames.map((f) => f.segment));
+  for (const f of track.frames.filter((f) => f.segment === last)) {
+    if (f.hidden) for (const k in state) delete state[k];
+    for (const k of f.gone ?? []) delete state[k];
+    Object.assign(state, f.rects);
+  }
+  console.table(Object.entries(state).map(([k, [x, y, w, h]]) => {
+    const r = document.querySelector(track.elements[k].selector).getBoundingClientRect();
+    return { k, selector: track.elements[k].selector, dx: Math.abs(r.x + scrollX - x), dy: Math.abs(r.y + scrollY - y), dw: Math.abs(r.width - w), dh: Math.abs(r.height - h) };
+  }));
+-->
+<header class="top" role="banner" aria-label="Top bar">
+  <strong>Element track</strong>
+  <button id="scroll">Scroll continuously</button>
+  <button id="move">Move Save every 2 s</button>
+</header>
+<button id="mover">Save</button>
+<ul id="list"></ul>
+<script>
+  // 200 rows, 100 px apart in the document: rows enter and leave the viewport while the page scrolls.
+  const list = document.getElementById('list');
+  for (let i = 1; i <= 200; i++) list.insertAdjacentHTML('beforeend', `<li>Row ${i}</li>`);
+
+  // Constant scrolling (about 300 px/s), back to the top at the end: the 60 s size test of the track.
+  let scrolling;
+  document.getElementById('scroll').onclick = () => {
+    if (scrolling) return void (cancelAnimationFrame(scrolling), (scrolling = undefined));
+    let last = performance.now();
+    const step = (now) => {
+      const max = document.documentElement.scrollHeight - innerHeight;
+      window.scrollTo(0, window.scrollY + (now - last) * 0.3 >= max ? 0 : window.scrollY + (now - last) * 0.3);
+      last = now;
+      scrolling = requestAnimationFrame(step);
+    };
+    scrolling = requestAnimationFrame(step);
+  };
+
+  // An element moved by JavaScript: its document rect changes without scrolling.
+  let moving;
+  const mover = document.getElementById('mover');
+  document.getElementById('move').onclick = () => {
+    if (moving) return void (clearInterval(moving), (moving = undefined));
+    moving = setInterval(() => { mover.style.left = mover.style.left === '700px' ? '500px' : '700px'; }, 2000);
+  };
+</script>
+</body>
+</html>

@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { buildFittingBundle } from '../src/lib/capture.ts';
 import { DEFAULT_POLICY, MAX_LIST, MAX_NAME_CHARS, PROTOCOL_VERSION, WINDOW_TOLERANCE, mergeNames, normalizePolicy } from '../src/lib/defaults.ts';
 import { redactBody, redactHeaders, redactUrl } from '../src/lib/redact.ts';
-import { CAPTURE_ERROR_CODES, captureError, captureResult, extensionHello, hostCompatible, parseHostMessage, pong, protocolMismatch } from '../src/lib/messages.ts';
+import { CAPTURE_ERROR_CODES, captureError, captureResult, extensionHello, hostCompatible, parseHostMessage, pong, protocolMismatch, recordError, recordResult } from '../src/lib/messages.ts';
 import { RUNNING_APP, loadBackground } from './fake-chrome.ts';
 
 const dir = new URL('../docs/fixtures/', import.meta.url);
@@ -55,6 +55,9 @@ function fixtures() {
     'pong.json': pong('ping-1', true, true),
     'capture-result.json': captureResult('req-1', bundle),
     'capture-error.json': captureError('req-2', 'no-tab', 'No browser tab found.'),
+    // The track is the hand-kept copy of ADR 0007 (record-track.json), so the Mac decodes the same shape.
+    'record-result.json': recordResult('rec-1', JSON.parse(readFileSync(new URL('record-track.json', dir), 'utf8'))),
+    'record-error.json': recordError('rec-2', 'disabled', 'Elements are turned off in the capture policy.'),
     'policy.json': { input: hostPolicy, recording: recordingAll, defaults: { redactHeaders: DEFAULT_POLICY.redactHeaders, redactQueryParams: DEFAULT_POLICY.redactQueryParams }, normalized: policy },
   };
 }

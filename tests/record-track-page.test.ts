@@ -130,7 +130,8 @@ async function loadTrackingContent() {
   fake.local.data.recordTrack = true;
   const { a, dom } = page();
   Object.assign(dom.window, { postMessage: () => {} });
-  Object.assign(globalThis, { location: { href: 'https://app.example.com/' }, MessageChannel: FakeMessageChannel });
+  // In a browser globalThis is window (content.ts listens for pageshow on it).
+  Object.assign(globalThis, { addEventListener: dom.window.addEventListener.bind(dom.window), location: { href: 'https://app.example.com/' }, MessageChannel: FakeMessageChannel });
   const joins: unknown[] = [];
   const frames: any[] = [];
   let segment = 0;
@@ -177,4 +178,28 @@ test('content: record-start on a running track resumes it (same keys) instead of
   advance(200);
   assert.deepEqual(frames.at(-1).frame.rects, { e1: [10, 100, 80, 30] });
   fake.chrome.runtime.onMessage.fire({ type: 'record-stop' }, {}, () => {});
+});
+
+test('content: a page restored from the back/forward cache joins fresh as a new segment and sends frames again', async () => {
+  const { a, dom, joins, frames } = await loadTrackingContent();
+  await settle();
+  advance(60);
+  await settle();
+  dom.intersect(a);
+  advance(100);
+  dom.window.dispatchEvent(new Event('pagehide'));
+  assert.equal(frames.at(-1).frame.hidden, true);
+  const before = frames.length;
+  dom.window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+  await settle();
+  advance(60);
+  await settle();
+  // The new observers report what is in view, as a browser does on observe.
+  dom.intersect(a);
+  advance(200);
+  assert.deepEqual(joins, [{ type: 'record-join' }, { type: 'record-join' }]);
+  const restored = frames.slice(before);
+  assert(restored.length >= 1, 'the restored page sends frames');
+  assert.equal(restored[0].segment, 1);
+  assert.deepEqual(restored[0].frame.rects, { e1: [10, 100, 80, 30] });
 });

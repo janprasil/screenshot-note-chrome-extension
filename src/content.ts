@@ -187,6 +187,8 @@ function stopTrack(which?: PageTrack): void {
 // A page restored from the back/forward cache rejoins as a new segment.
 globalThis.addEventListener?.('pageshow', (event) => {
   if (!(event as PageTransitionEvent).persisted) return;
+  // The page track stopped itself on pagehide; a resume would revive nothing.
+  stopTrack();
   void chrome.storage.local.get(TRACK_FLAG).then((values) => { if (values[TRACK_FLAG] === true) void joinTrack(); });
 });
 chrome.storage.onChanged.addListener((changes, area) => {

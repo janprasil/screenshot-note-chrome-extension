@@ -121,7 +121,7 @@ test('the worker hides the segment when another tab becomes active, once', () =>
   assert.equal(store.track.frames.length, 2);
 });
 
-test('limits: 300 elements per frame, 5 000 in the dictionary, 4 MiB per track', () => {
+test('limits: 300 elements per frame, 5 000 in the dictionary, 32 MiB per track', (t) => {
   const many = Array.from({ length: 400 }, (_, i) => at({ id: `x${i}` }, [0, i, 10, 10]));
   const frame = differ().sample(0, [0, 0], geometry, many)!;
   assert.equal(Object.keys(frame.frame.rects!).length, MAX_FRAME_ELEMENTS);
@@ -138,18 +138,29 @@ test('limits: 300 elements per frame, 5 000 in the dictionary, 4 MiB per track',
   assert.equal(store.track.trimmed.elements, 18 * 300 - MAX_TRACK_ELEMENTS);
   assert(validateTrack(store.track), 'no frame refers to a dropped element');
 
-  // Size: frames over 4 MiB are dropped and counted, and nothing is taken after the first drop.
+  // Size: frames over 32 MiB are dropped and counted, and nothing is taken after the first drop.
+  // Counting the size encodes each frame once, never the whole track again.
+  let encoded = 0;
+  const encode = TextEncoder.prototype.encode;
+  t.mock.method(TextEncoder.prototype, 'encode', function (this: TextEncoder, text?: string) {
+    encoded += text?.length ?? 0;
+    return encode.call(this, text);
+  });
   const big = new TrackStore(150);
   const s = big.startSegment();
   const items = Array.from({ length: 300 }, (_, i) => ({ id: `y${i}` }));
   const bd = differ(s.segment, s.nextKey);
-  let t = 0;
-  for (let round = 0; round < 2_000; round++, t += 150) {
-    const sampled = bd.sample(t, [0, round], geometry, items.map((item, i): [El, TrackRect] => [item, [round + 0.1, i + 0.5, 123.4, 56.7]]))!;
+  const rounds = 4_000;
+  let offered = 0;
+  for (let round = 0; round < rounds; round++) {
+    const sampled = bd.sample(round * 150, [0, round], geometry, items.map((item, i): [El, TrackRect] => [item, [round + 0.1, i + 0.5, 123.4, 56.7]]))!;
     big.add(s.segment, sampled.frame, sampled.elements);
+    offered += bytes(sampled.frame);
   }
+  assert(encoded < offered * 1.01, `${encoded} characters encoded for ${offered} bytes of frames`);
   assert(big.track.trimmed.frames > 0);
-  assert.equal(big.track.frames.length + big.track.trimmed.frames, 2_000);
+  assert.equal(big.track.frames.length + big.track.trimmed.frames, rounds);
+  assert(bytes(big.track) > MAX_TRACK_BYTES - 20_000, 'filled up to the limit');
   assert(bytes(big.track) <= MAX_TRACK_BYTES, `${bytes(big.track)} bytes`);
   assert(validateTrack(big.track));
 });
@@ -283,6 +294,31 @@ test('record.start → content joins and sends frames → record.stop returns th
   assert.deepEqual(bg.sent.at(-1), recordError('rec-1', 'disabled', 'No element recording with this id.'));
 });
 
+test('a track just under 32 MiB passes the worker whole, in one message below the 64 MiB of Chrome and the bridge', async () => {
+  const bg = await loadBackground({ settings: app });
+  bg.port.onMessage.fire({ type: 'record.start', id: 'long' });
+  await tick();
+  const { segment } = await fromContent(bg, { type: 'record-join' });
+  const items = Array.from({ length: MAX_FRAME_ELEMENTS }, (_, i) => ({ id: `z${i}` }));
+  const d = differ(segment);
+  let size = 0;
+  let frames = 0;
+  while (size < MAX_TRACK_BYTES - 50_000) {
+    const sampled = d.sample(frames * 150, [0, frames], geometry, items.map((item, i) => at(item, [frames + 0.1, i + 0.5, 123.4, 56.7])))!;
+    size += bytes(sampled);
+    frames++;
+    assert.deepEqual(await fromContent(bg, { type: 'record-frame', segment, ...sampled }), { ok: true });
+  }
+  bg.port.onMessage.fire({ type: 'record.stop', id: 'long' });
+  await tick();
+  const result = bg.sent.at(-1);
+  assert.equal(result.type, 'record.result');
+  assert.deepEqual(result.track.trimmed, { frames: 0, elements: 0 });
+  assert.equal(result.track.frames.length, frames);
+  assert(validateTrack(result.track));
+  assert(bytes(result) > 31 * 1024 * 1024 && bytes(result) < 64 * 1024 * 1024, `${bytes(result)} bytes`);
+});
+
 test('without element texts the track has neither text nor accessible name (like the screenshot map)', async () => {
   const bg = await loadBackground({ settings: app });
   bg.port.onMessage.fire({ type: 'record.start', id: 'quiet', policy: { includeElementText: false } });
@@ -369,7 +405,7 @@ test('the track follows the active tab of its window: the old segment ends hidde
   assert.equal(bg.sent.at(-1).track.frames[1].hidden, true);
 });
 
-test('geometry from the page: only the PageGeometry fields as numbers; the track stays within 4 MiB of UTF-8', () => {
+test('geometry from the page: only the PageGeometry fields as numbers; the track stays within 32 MiB of UTF-8', () => {
   const viewport = { offsetLeft: 0, offsetTop: 0, scale: 1, width: 1000, height: 700 };
   const frame = (geo: unknown) => ({ t: 0, segment: 0, scroll: [0, 0], geometry: geo });
   assert(validFrame(frame({ ...geometry, visualViewport: viewport })));

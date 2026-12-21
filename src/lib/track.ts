@@ -12,8 +12,8 @@ export const MAX_INTERVAL_MS = 1_000;
 export const MAX_FRAME_ELEMENTS = 300;
 /** Most entries in the element dictionary of one track. */
 export const MAX_TRACK_ELEMENTS = 5_000;
-/** Most UTF-8 bytes of a track. */
-export const MAX_TRACK_BYTES = 4 * 1024 * 1024;
+/** Most UTF-8 bytes of a track (ADR 0009); Chrome and the bridge take messages up to 64 MiB. */
+export const MAX_TRACK_BYTES = 32 * 1024 * 1024;
 const KEY = /^e[1-9][0-9]{0,5}$/;
 const MAX_KEY = 999_999;
 // Same limits as the sidecar (ADR 0007, point 3), so every track maps to a valid sidecar.

@@ -431,6 +431,31 @@ test('back on a tab tracked before: the same keys, a hidden frame in between and
   assert.deepEqual(bg.chrome.tabs.messages.filter((m) => m.message.type === 'record-stop').map((m) => m.tabId).sort(), [1, 2], 'stop reaches every joined tab');
 });
 
+test('a late frame with new elements from a tab no longer tracked is refused; the tab rejoins with fresh keys', async () => {
+  const bg = await loadBackground({ settings: app, windows: twoTabs() });
+  bg.port.onMessage.fire({ type: 'record.start', id: 'r' });
+  await tick();
+  await fromContent(bg, { type: 'record-join' });
+  const full = { scroll: [0, 0], rects: { e1: [0, 0, 10, 10] } };
+  await fromContent(bg, { type: 'record-frame', segment: 0, frame: { t: 0, segment: 0, ...full }, elements: { e1: { selector: 'h1', tag: 'h1' } } });
+  bg.chrome.tabs.onActivated.fire({ tabId: 2, windowId: 1 });
+  await tick();
+  // A's frame with a new element e2 was in flight during the switch: not stored, so A must not keep e2 as described.
+  const late = { t: 20, segment: 0, rects: { e1: [0, 0, 10, 10], e2: [0, 20, 10, 10] } };
+  assert.deepEqual(await fromContent(bg, { type: 'record-frame', segment: 0, frame: late, elements: { e2: { selector: 'h2', tag: 'h2' } } }), { ok: false });
+  const b = await fromContent(bg, { type: 'record-join' }, content(2));
+  assert.deepEqual([b.segment, b.nextKey], [1, 2]);
+  await fromContent(bg, { type: 'record-frame', segment: 1, frame: { t: 100, segment: 1, scroll: [0, 0], rects: { e2: [0, 0, 5, 5] } }, elements: { e2: { selector: 'p', tag: 'p' } } }, content(2));
+  // Back on A: its stopped page joins fresh, after B's keys.
+  bg.chrome.tabs.onActivated.fire({ tabId: 1, windowId: 1 });
+  await tick();
+  const back = await fromContent(bg, { type: 'record-join' });
+  assert.deepEqual([back.segment, back.nextKey], [2, 3]);
+  bg.port.onMessage.fire({ type: 'record.stop', id: 'r' });
+  await tick();
+  assert.deepEqual(bg.sent.at(-1).track.elements.e2.selector, 'p');
+});
+
 test('back on the tab when no other document joined: the same segment, like the ADR fixture', async () => {
   const bg = await loadBackground({ settings: app, windows: twoTabs() });
   bg.port.onMessage.fire({ type: 'record.start', id: 'r' });

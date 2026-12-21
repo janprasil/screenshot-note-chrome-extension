@@ -621,9 +621,13 @@ chrome.runtime.onMessage.addListener((message: TrackJoinRequest | TrackFrameMess
     respond({ segment, nextKey, startedAt: current.startedAt, intervalMs: current.intervalMs, includeText: current.includeText });
     return false;
   }
-  // A joined document waiting in the background (or for its resume answer) keeps running; nothing of it is taken.
-  const ok = live && ((tabId === current.tabId && current.store.add(message.segment, message.frame, message.elements))
-    || current.joined.get(tabId) === message.segment);
+  let ok = false;
+  if (live && tabId === current.tabId) ok = current.store.add(message.segment, message.frame, message.elements);
+  else if (live && current.joined.get(tabId) === message.segment) {
+    // A joined document waiting in the background (or for its resume answer) keeps running; nothing of it is taken.
+    // A frame that describes new keys is refused, so that page rejoins with fresh keys instead of reusing unstored ones.
+    ok = !message.elements || typeof message.elements !== 'object' || Object.keys(message.elements).length === 0;
+  }
   respond({ ok } satisfies TrackFrameReply);
   return false;
 });

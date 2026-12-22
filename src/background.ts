@@ -542,7 +542,7 @@ interface TrackRecording {
   tabId: number;
   /** Tabs whose document joined, with its last segment; such a document keeps its keys when its tab is active again. */
   joined: Map<number, number>;
-  /** performance.timeOrigin + performance.now() when record.start arrived; frames count from it. */
+  /** trackTime() when record.start arrived; frames count from it. */
   startedAt: number;
   intervalMs: number;
   includeText: boolean;

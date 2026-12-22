@@ -6,16 +6,8 @@ import { FakeMessageChannel, installFakeChrome } from './fake-chrome.ts';
 import { startPageTrack, type TrackSession } from '../src/lib/track-page.ts';
 import type { ElementDescription, TrackFrame } from '../src/lib/track.ts';
 
-const realPerformance = globalThis.performance;
-beforeEach(() => {
-  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
-  // The track clock follows the mocked Date.
-  Object.defineProperty(globalThis, 'performance', { value: { timeOrigin: 0, now: () => Date.now() }, configurable: true, writable: true });
-});
-afterEach(() => {
-  mock.timers.reset();
-  Object.defineProperty(globalThis, 'performance', { value: realPerformance, configurable: true, writable: true });
-});
+beforeEach(() => mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 }));
+afterEach(() => mock.timers.reset());
 
 // Mocked timers fire only timers due before a tick starts, so time moves in 1 ms steps.
 const advance = (ms: number) => { for (let i = 0; i < ms; i++) mock.timers.tick(1); };

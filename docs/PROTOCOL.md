@@ -136,7 +136,7 @@ While the app records a video of a browser window, the extension streams where p
 }
 ```
 
-- `t`: whole milliseconds since the extension received `record.start` (`performance.timeOrigin + performance.now()` of the worker and the page), never decreasing.
+- `t`: whole milliseconds since the extension received `record.start` (`Date.now()` of the worker and the page; `performance.now()` stands still while the computer sleeps), never decreasing.
 - A rect is in CSS pixels of the document (`getBoundingClientRect` plus scroll), one decimal. Scrolling therefore changes only `scroll` and the elements that really move (sticky, fixed, inner scrolling).
 - A frame is a delta against the previous state of its segment: `rects` sets, `gone` removes. `geometry` comes on the first frame of a segment and when it changes, `scroll` only when it changes. A frame is made only on a change and at most once per `intervalMs` (scroll and resize listeners, `ResizeObserver`, `IntersectionObserver`, `MutationObserver` on style and class, a check every second without events; the DOM is never walked per frame).
 - Keys match `^e[1-9][0-9]{0,5}$`, come from a `WeakMap<Element, string>` and the counter never restarts within a track: the same element keeps its key. `selector`, `tag`, `role`, `name` and `text` are computed once, at first sight, as in the screenshot map.

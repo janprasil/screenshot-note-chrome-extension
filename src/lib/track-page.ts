@@ -7,7 +7,7 @@ import { MAX_FRAME_ELEMENTS, MAX_LABEL, MAX_SELECTOR, MAX_TAG, TrackDiffer, roun
 export interface TrackSession {
   segment: number;
   nextKey: number;
-  /** performance.timeOrigin + performance.now() in the worker when record.start arrived. */
+  /** trackTime() in the worker when record.start arrived. */
   startedAt: number;
   intervalMs: number;
   includeText: boolean;

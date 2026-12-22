@@ -68,8 +68,11 @@ export function parseIntervalMs(value: unknown): number {
 
 export const roundTrack = (value: number) => Math.round(value * 10) / 10;
 
-/** The track clock in the worker and the page: whole ms since `since`, from performance.timeOrigin + performance.now(). */
-export const trackTime = (since = 0) => Math.max(0, Math.round(performance.timeOrigin + performance.now() - since));
+/**
+ * The track clock in the worker and the page: whole ms since `since`. Not from performance.now(): it stands still while
+ * the Mac sleeps, so a worker from before the sleep would be hours behind a new page.
+ */
+export const trackTime = (since = 0) => Math.max(0, Date.now() - since);
 
 const sameRect = (a: TrackRect, b: TrackRect) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3];
 

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseHostMessage, recordError, recordResult } from '../src/lib/messages.ts';
 import {
-  MAX_FRAME_ELEMENTS, MAX_TRACK_BYTES, MAX_TRACK_ELEMENTS, TrackDiffer, TrackStore, validFrame, validateTrack,
+  MAX_FRAME_ELEMENTS, MAX_TRACK_BYTES, MAX_TRACK_ELEMENTS, TrackDiffer, TrackStore, trackTime, validFrame, validateTrack,
   type ElementDescription, type Track, type TrackRect,
 } from '../src/lib/track.ts';
 import { RUNNING_APP, loadBackground } from './fake-chrome.ts';
@@ -547,4 +547,19 @@ test('a tracked tab dragged to another window: the track follows tabs of its new
   bg.chrome.tabs.onActivated.fire({ tabId: 3, windowId: 2 });
   await tick();
   assert.deepEqual(bg.chrome.tabs.messages.at(-1), { tabId: 3, message: { type: 'record-start' } });
+});
+
+// performance.now() stands still while the Mac sleeps, so a worker from before the sleep is behind a new page.
+test('the track clock is the same in a worker from before a sleep and in a new page', () => {
+  const real = Object.getOwnPropertyDescriptor(globalThis, 'performance')!;
+  const { timeOrigin } = performance;
+  const now = performance.now.bind(performance);
+  let startedAt: number;
+  Object.defineProperty(globalThis, 'performance', { value: { timeOrigin, now: () => now() - 5_688_000 }, configurable: true, writable: true });
+  try {
+    startedAt = trackTime();
+  } finally {
+    Object.defineProperty(globalThis, 'performance', real);
+  }
+  assert.ok(trackTime(startedAt) < 1_000, `${trackTime(startedAt)} ms after the start`);
 });

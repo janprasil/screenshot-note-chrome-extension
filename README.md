@@ -6,7 +6,7 @@ Adds what a screenshot cannot show to Screenshot Note captures from the browser:
 - network traffic as HAR 1.2 (opens in Chrome DevTools),
 - a map of visible page elements with CSS selectors, so an element can be picked and described in the annotation editor.
 
-The extension keeps a short in-memory buffer per tab. When the Mac app takes a screenshot of a browser window, it asks the extension over Native Messaging for the last couple of minutes. Cookies, auth headers and tokens in URLs, headers and bodies are redacted before data leaves the browser. Console arguments are redacted on a best-effort basis (URLs, auth values, sensitive JSON keys). What is redacted is chosen per folder in the Mac app.
+The extension keeps a short in-memory buffer per tab. When the Mac app takes a screenshot of a browser window, it asks the extension over Native Messaging for the last couple of minutes. Cookies, auth headers and tokens in URLs, headers and bodies are redacted before data leaves the browser. Console arguments are redacted on a best-effort basis (URLs, auth values, sensitive JSON keys). What is collected and which extra names are redacted is one setting in the Mac app (Settings → Context); each folder then chooses what it saves or sends.
 
 - [Protocol and Mac integration](docs/PROTOCOL.md)
 - [Privacy and redaction](docs/PRIVACY.md)

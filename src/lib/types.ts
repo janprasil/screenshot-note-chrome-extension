@@ -103,7 +103,7 @@ export interface PageInfo {
   geometry: PageGeometry;
 }
 
-/** What the Mac app asks for at capture time. Set per folder configuration. */
+/** What the Mac app asks for at capture time. One global setting of the app, not of a folder. */
 export interface CapturePolicy {
   includeConsole: boolean;
   includeNetwork: boolean;

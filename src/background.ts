@@ -355,13 +355,13 @@ chrome.webRequest.onCompleted.addListener(
 );
 
 chrome.webRequest.onErrorOccurred.addListener((details) => {
+  // The browser shows its error page now; an aborted navigation (a download, a stop) keeps the current page.
+  if (details.type === 'main_frame' && details.error !== 'net::ERR_ABORTED') pages?.blank(details.tabId, Math.round(details.timeStamp));
   const entry = entryFor(details);
   if (!entry) return;
   entry.endTime = details.timeStamp;
   entry.error = details.error;
   changed(details.tabId, entry);
-  // The browser shows its error page now; an aborted navigation (a download, a stop) keeps the current page.
-  if (entry.type === 'main_frame' && details.error !== 'net::ERR_ABORTED') pages?.blank(details.tabId, Math.round(details.timeStamp));
 }, filter);
 
 function headers(list: chrome.webRequest.HttpHeader[] | undefined): Header[] | undefined {
@@ -701,7 +701,7 @@ async function startPages(message: Extract<HostToExtension, { type: 'pages.start
 function showTab(recording: PageRecording, tabId: number, time: number): void {
   recording.show(time, tabId);
   void chrome.tabs.get(tabId).then((tab) => {
-    if (tab.status !== 'loading' && readablePage(tab.url)) recording.known(tabId, tab.url, tab.title ?? '');
+    if (tab.status !== 'loading' && readablePage(tab.url)) recording.known(tabId, time, tab.url, tab.title ?? '');
   }).catch(() => undefined);
 }
 

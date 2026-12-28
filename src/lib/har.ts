@@ -107,14 +107,13 @@ function matchPageRequest(entry: NetworkEntry, pages: PageRequestEntry[], used: 
   let best: PageRequestEntry | undefined;
   let bestDelta = Infinity;
   for (const page of pages) {
-    if (used.has(page) || typeof page.method !== 'string' || typeof page.url !== 'string' || !Number.isFinite(page.time)) continue;
-    if (page.method.toUpperCase() !== entry.method.toUpperCase()) continue;
-    if (!sameUrl(page.url, entry.url)) continue;
+    // The time decides first: a long video has thousands of requests and the rest is slower. An invalid time never passes.
     const delta = Math.abs(page.time - entry.startTime);
-    if (delta < MATCH_WINDOW_MS && delta < bestDelta) {
-      best = page;
-      bestDelta = delta;
-    }
+    if (!(delta < MATCH_WINDOW_MS && delta < bestDelta) || used.has(page)) continue;
+    if (typeof page.method !== 'string' || typeof page.url !== 'string') continue;
+    if (page.method.toUpperCase() !== entry.method.toUpperCase() || !sameUrl(page.url, entry.url)) continue;
+    best = page;
+    bestDelta = delta;
   }
   if (best) used.add(best);
   return best;

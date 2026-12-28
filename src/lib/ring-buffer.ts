@@ -7,18 +7,20 @@ export class RingBuffer<T extends { time: number }> {
   private maxAgeMs: number;
   private maxSize: number;
   private sizeOf: (item: T) => number;
+  private onDrop?: (item: T) => void;
 
-  constructor(maxItems: number, maxAgeMs: number, maxSize = Infinity, sizeOf: (item: T) => number = () => 0) {
+  constructor(maxItems: number, maxAgeMs: number, maxSize = Infinity, sizeOf: (item: T) => number = () => 0, onDrop?: (item: T) => void) {
     this.maxItems = maxItems;
     this.maxAgeMs = maxAgeMs;
     this.maxSize = maxSize;
     this.sizeOf = sizeOf;
+    this.onDrop = onDrop;
   }
 
   push(item: T): void {
     const size = this.sizeOf(item);
     // An entry larger than the whole limit is rejected.
-    if (size > this.maxSize) return;
+    if (size > this.maxSize) return this.onDrop?.(item);
     this.items.push(item);
     this.sizes.push(size);
     this.total += size;
@@ -37,6 +39,7 @@ export class RingBuffer<T extends { time: number }> {
     if (size > this.maxSize) {
       this.items.splice(index, 1);
       this.total -= this.sizes.splice(index, 1)[0];
+      this.onDrop?.(item);
     }
     this.trim();
   }
@@ -87,7 +90,8 @@ export class RingBuffer<T extends { time: number }> {
 
   private drop(count: number): void {
     if (count <= 0) return;
-    this.items.splice(0, count);
+    const dropped = this.items.splice(0, count);
     for (const size of this.sizes.splice(0, count)) this.total -= size;
+    if (this.onDrop) dropped.forEach(this.onDrop);
   }
 }

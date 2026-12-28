@@ -46,9 +46,79 @@ test('a page the extension cannot read, a closed tab and a tab without a content
   r.open(1, 'B', start + 2000, 'https://a.example/b', 'B');
   r.show(start + 3000);
   r.show(start + 4000, 2);
-  r.known(2, 'https://old.example/', 'Old');
+  r.known(2, start + 4000, 'https://old.example/', 'Old');
   r.open(2, 'C', start + 5000, 'https://old.example/next', 'Next');
   assert.deepEqual(visible(r), [['https://a.example/', [[0, 1000]]], ['https://a.example/b', [[2000, 3000]]], ['https://old.example/', [[4000, 5000]]], ['https://old.example/next', [[5000, 10_000]]]]);
+});
+
+test('coming back to a tab does not rewrite what it showed before', () => {
+  // The recording starts on a page the extension cannot read, so nothing is known about the tab yet.
+  const r = recorder();
+  r.show(start - 5, 1);
+  r.open(1, 'A', start + 2000, 'https://a.example/', 'A');
+  r.show(start + 3000, 2);
+  r.show(start + 4000, 1);
+  r.known(1, start + 4000, 'https://a.example/', 'A');
+  assert.deepEqual(visible(r), [['https://a.example/', [[2000, 3000], [4000, 10_000]]]]);
+  // A tab without a content script moved on while it was hidden.
+  const old = recorder();
+  old.show(start - 5, 1);
+  old.known(1, start - 5, 'https://old.example/', 'Old');
+  old.show(start + 1000, 2);
+  old.show(start + 2000, 1);
+  old.known(1, start + 2000, 'https://old.example/b', 'B');
+  assert.deepEqual(visible(old), [['https://old.example/', [[0, 1000]]], ['https://old.example/b', [[2000, 10_000]]]]);
+  // A page that could not be loaded keeps its address in the tab.
+  old.blank(1, start + 3000);
+  old.show(start + 4000, 2);
+  old.show(start + 5000, 1);
+  old.known(1, start + 5000, 'https://old.example/refused', '');
+  assert.deepEqual(visible(old)[1], ['https://old.example/b', [[2000, 3000]]]);
+});
+
+test('a request the page made before an address change is one request of the old page', () => {
+  const r = recorder();
+  r.show(start - 5, 1);
+  r.open(1, 'A', start - 10, 'https://a.example/', 'A');
+  r.log(1, 'A', { kind: 'request', time: start + 1000, method: 'GET', url: 'https://a.example/x', status: 500 } as PageEntry, true);
+  r.address('A', start + 1002, 'https://a.example/next', 'A');
+  r.request(get('x', 1, 1003, 'xmlhttprequest', { statusCode: 500 }), 'A');
+  const { pages, dropped, entries, network } = r.finish(start, 10_000);
+  const bundle = buildFittingBundle({ page: { ...pages[1], userAgent: '', language: '', geometry }, entries, network, video: { recording: { startedAt: start, durationMs: 10_000 }, pages, dropped }, policy: normalizePolicy({}, all), extensionVersion: '0' })! as any;
+  assert.deepEqual([bundle.har.log.entries.map((entry: any) => entry.pageref), bundle.pages.map((page: any) => page.summary.requestCount)], [['page_1'], [1, 0]]);
+});
+
+test('a long recording is paired and bundled before the app gives up', () => {
+  const r = recorder();
+  r.show(start - 5, 1);
+  r.open(1, 'A', start - 10, 'https://a.example/', 'A');
+  for (let i = 0; i < 6000; i++) {
+    r.log(1, 'A', { kind: 'request', time: start + i * 90, method: 'GET', url: `https://a.example/r${i}`, status: 200 } as PageEntry, true);
+    r.request(get(`r${i}`, 1, i * 90 + 1), 'A');
+  }
+  const began = performance.now();
+  const { pages, dropped, entries, network } = r.finish(start, 600_000);
+  const bundle = buildFittingBundle({ page: { ...pages[0], userAgent: '', language: '', geometry }, entries, network, video: { recording: { startedAt: start, durationMs: 600_000 }, pages, dropped }, policy: normalizePolicy({}, all), extensionVersion: '0' })!;
+  const took = performance.now() - began;
+  assert.equal(bundle.pages![0].summary.requestCount, 6000);
+  assert(took < 3000, `${Math.round(took)} ms`);
+});
+
+test('the size limit and switched off sources and bodies also free the requests', () => {
+  const body = 'b'.repeat(10_000);
+  const r = recorder(100_000);
+  r.show(start - 5, 1);
+  r.open(1, 'A', start - 10, 'https://a.example/', 'T'.repeat(5000));
+  for (let i = 0; i < 100; i++) r.request(get(`r${i}`, 1, i, 'xmlhttprequest', { requestBody: body }), 'A');
+  assert.deepEqual([r.find('r0'), r.find('r99')?.requestBody, r.finish(start, 10_000).pages[0].title.length], [undefined, body, 1000]);
+  const kept = r.finish(start, 10_000).network.length;
+  r.restrict({ console: true, network: true, bodies: false });
+  assert.deepEqual([r.find('r99')?.requestBody, r.finish(start, 10_000).network.length], [undefined, kept]);
+  // The freed space is used again.
+  for (let i = 100; i < 200; i++) r.request(get(`r${i}`, 1, i), 'A');
+  assert.equal(r.finish(start, 10_000).network.length, kept + 100);
+  r.restrict({ console: true, network: false, bodies: false });
+  assert.deepEqual([r.find('r199'), r.finish(start, 10_000).network], [undefined, []]);
 });
 
 test('requests: the document request belongs to the page it loads, others to the page visible when they start', () => {
@@ -217,6 +287,19 @@ test('worker: an unreadable page is a gap and a source switched off is deleted',
   assert(bundle.pages[0].visible[0][1] < bundle.recording.durationMs);
 });
 
+test('worker: an error page is a gap also without the network source', async () => {
+  const bg = await recording();
+  await bg.local.set({ settings: { ...settings, recordNetwork: false } });
+  await tick();
+  const startedAt = Date.now();
+  bg.page(1, 'A', { type: 'page-state', time: startedAt - 5, url: 'https://a.example/', title: 'A', loaded: true });
+  await tick(5);
+  bg.chrome.webRequest.onErrorOccurred.fire({ requestId: 'x', tabId: 1, url: 'https://gone.example/', method: 'GET', type: 'main_frame', timeStamp: Date.now(), error: 'net::ERR_NAME_NOT_RESOLVED' });
+  await tick(20);
+  const { bundle } = await bg.ask('q', startedAt);
+  assert(bundle.pages[0].visible[0][1] < bundle.recording.durationMs - 10);
+});
+
 test('content script: reports its address and entries only while a video is recorded', async () => {
   const page = await loadContent();
   const sent: any[] = [];
@@ -238,6 +321,30 @@ test('content script: reports its address and entries only while a video is reco
   await tick(20);
   assert.equal(sent.length, 3);
   assert.deepEqual((await page.collect()).entries.map((item: any) => item.args[0]), ['before', 'during', 'after']);
+});
+
+test('content script: a page restored from the back/forward cache loses nothing it logs right away', async () => {
+  const shown: ((event: object) => void)[] = [];
+  Object.assign(globalThis, { addEventListener: (type: string, listener: (event: object) => void) => { if (type === 'pageshow') shown.push(listener); } });
+  const page = await loadContent();
+  Reflect.deleteProperty(globalThis, 'addEventListener');
+  const sent: any[] = [];
+  (page.chrome.runtime as any).sendMessage = async (message: any) => { sent.push(message); };
+  await page.local.set({ recordPages: true });
+  await tick(20);
+  sent.length = 0;
+  const get = page.local.get.bind(page.local);
+  page.local.get = async (keys: any) => { await tick(50); return get(keys); };
+  for (const listener of shown) listener({ persisted: true });
+  page.emit({ kind: 'console', time: Date.now(), level: 'log', args: ['on pageshow'], url: '' });
+  await tick(20);
+  assert.deepEqual(sent.map((message) => message.type), ['page-state', 'page-entry']);
+  // The recording ended while the page was in the cache.
+  page.local.data.recordPages = undefined;
+  await tick(100);
+  page.emit({ kind: 'console', time: Date.now(), level: 'log', args: ['after'], url: '' });
+  await tick(20);
+  assert.equal(sent.length, 2);
 });
 
 test('content script: messages from the page load that come before the settings are kept, unless recording is off', async () => {

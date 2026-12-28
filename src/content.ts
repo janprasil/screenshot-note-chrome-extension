@@ -263,10 +263,15 @@ globalThis.addEventListener?.('pageshow', (event) => {
   if (!(event as PageTransitionEvent).persisted) return;
   // The page track stopped itself on pagehide; a resume would revive nothing.
   stopTrack();
-  stopReporting();
+  // Reported right away, so nothing the page logs meanwhile is lost; the worker ignores it when no video is recorded.
+  if (reporting) {
+    stopReporting();
+    reportPage();
+  }
   void chrome.storage.local.get([TRACK_FLAG, PAGES_FLAG]).then((values) => {
     if (values[TRACK_FLAG] === true) void joinTrack();
     if (values[PAGES_FLAG] === true) reportPage();
+    else stopReporting();
   });
 });
 chrome.storage.onChanged.addListener((changes, area) => {

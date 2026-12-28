@@ -17,13 +17,22 @@ export interface HostInfo {
   features: string[];
 }
 
+/** The video a capture.request is about: the id of its pages.start, the first frame (epoch ms) and the length. */
+export interface RecordingRef {
+  id: string;
+  startedAt: number;
+  durationMs: number;
+}
+
 export type HostToExtension =
   | { type: 'hello'; host: HostInfo }
   | { type: 'ping'; id: string }
-  | { type: 'capture.request'; id: string; policy?: unknown; target?: unknown }
+  | { type: 'capture.request'; id: string; policy?: unknown; target?: unknown; recording?: RecordingRef }
   | { type: 'session.start' | 'session.end'; session: string }
   | { type: 'record.start'; id: string; policy?: unknown; target?: unknown; intervalMs: number }
-  | { type: 'record.stop'; id: string };
+  | { type: 'record.stop'; id: string }
+  | { type: 'pages.start'; id: string; policy?: unknown; target?: unknown }
+  | { type: 'pages.stop'; id: string };
 
 export type ExtensionToHost =
   | { type: 'hello'; protocol: number; extensionVersion: string; browser: string; features: string[] }
@@ -34,7 +43,7 @@ export type ExtensionToHost =
   | { type: 'record.error'; id: string; code: CaptureErrorCode; message: string };
 
 /** What the extension announces in its hello, in this order. */
-export const EXTENSION_FEATURES: readonly string[] = ['session', 'record'];
+export const EXTENSION_FEATURES: readonly string[] = ['session', 'record', 'pages'];
 
 /** Longest request or ping ID the extension echoes back. */
 export const MAX_MESSAGE_ID_CHARS = 200;
@@ -59,6 +68,14 @@ export function parseHostHello(raw: Record<string, unknown>): HostInfo | undefin
   };
 }
 
+/** An invalid reference is ignored: the reply is then the same as without it. */
+function parseRecording(input: unknown): RecordingRef | undefined {
+  const raw = record(input);
+  const id = messageId(raw?.id);
+  const time = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0;
+  return id && time(raw?.startedAt) && time(raw?.durationMs) ? { id, startedAt: raw.startedAt, durationMs: raw.durationMs } : undefined;
+}
+
 /** A message from the host in its typed shape; anything malformed is dropped. */
 export function parseHostMessage(input: unknown): HostToExtension | undefined {
   const raw = record(input);
@@ -74,7 +91,8 @@ export function parseHostMessage(input: unknown): HostToExtension | undefined {
     }
     case 'capture.request': {
       const id = messageId(raw.id);
-      return id ? { type: 'capture.request', id, policy: raw.policy, target: raw.target } : undefined;
+      const recording = parseRecording(raw.recording);
+      return id ? { type: 'capture.request', id, policy: raw.policy, target: raw.target, ...(recording ? { recording } : {}) } : undefined;
     }
     case 'session.start':
     case 'session.end':
@@ -86,6 +104,14 @@ export function parseHostMessage(input: unknown): HostToExtension | undefined {
     case 'record.stop': {
       const id = messageId(raw.id);
       return id ? { type: 'record.stop', id } : undefined;
+    }
+    case 'pages.start': {
+      const id = messageId(raw.id);
+      return id ? { type: 'pages.start', id, policy: raw.policy, target: raw.target } : undefined;
+    }
+    case 'pages.stop': {
+      const id = messageId(raw.id);
+      return id ? { type: 'pages.stop', id } : undefined;
     }
     default:
       return undefined;

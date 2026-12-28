@@ -1,13 +1,15 @@
 // Service worker: records webRequest traffic per tab and serves capture requests from the Mac app.
-import { MAX_BUNDLE_BYTES, buildFittingBundle } from './lib/capture.ts';
+import { MAX_BUNDLE_BYTES, buildFittingBundle, type BundleInput } from './lib/capture.ts';
 import { DEFAULT_SETTINGS, MAX_SESSION_ID_CHARS, MAX_SESSIONS, NATIVE_HOST, OFF, WINDOW_TOLERANCE, effectiveSettings, isRecording, normalizePolicy, recordingState } from './lib/defaults.ts';
-import { captureError, captureResult, extensionHello, hostCompatible, parseHostMessage, pong, protocolMismatch, protocolUpdate, recordError, recordResult, type CaptureErrorCode, type ExtensionToHost, type HostToExtension } from './lib/messages.ts';
+import { captureError, captureResult, extensionHello, hostCompatible, parseHostMessage, pong, protocolMismatch, protocolUpdate, recordError, recordResult, type CaptureErrorCode, type ExtensionToHost, type HostToExtension, type RecordingRef } from './lib/messages.ts';
+import { PAGES_FLAG, PageRecording, readablePage } from './lib/pages.ts';
+import { sanitizePageEntry } from './lib/page-entry.ts';
 import { TRACK_FLAG, TrackStore, trackTime } from './lib/track.ts';
 import type { HostState } from './lib/types.ts';
 import { BODY_TRUNCATED } from './lib/redact.ts';
 import { RingBuffer } from './lib/ring-buffer.ts';
 import type { CaptureBundle, CapturePolicy, Header, NetworkEntry, RecorderSettings, RecordingState, Rect } from './lib/types.ts';
-import type { CollectRequest, CollectResponse, TrackFrameMessage, TrackFrameReply, TrackJoinRequest } from './content.ts';
+import type { CollectRequest, CollectResponse, PageEntryMessage, PageStateMessage, TrackFrameMessage, TrackFrameReply, TrackJoinRequest } from './content.ts';
 import { networkStart } from './lib/network-start.ts';
 
 type Stored = NetworkEntry & { time: number };
@@ -50,7 +52,7 @@ const ready = (async () => {
   const { worker } = await chrome.storage.session.get('worker');
   if (!worker) await chrome.storage.local.set({ host: hostState() });
   // A track does not survive the worker; pages must not keep asking for it.
-  await chrome.storage.local.remove(TRACK_FLAG);
+  await chrome.storage.local.remove([TRACK_FLAG, PAGES_FLAG]);
   await chrome.storage.session.set({ worker: true });
   state = recordingState(settings, hostState());
   registerBodyListener();
@@ -91,7 +93,10 @@ function hostState(): HostState {
 function applyState(): void {
   const before = state;
   state = recordingState(settings, hostState());
-  if (!isRecording(state)) dropTrack();
+  if (!isRecording(state)) {
+    dropTrack();
+    dropPages();
+  } else pages?.restrict(state);
   // Before the app answers, the recorder stays as the previous worker left it.
   if (hostKnown) void syncPageRecorder(!isRecording(before) && isRecording(state));
   registerBodyListener();
@@ -125,6 +130,7 @@ function setSession(id: string, open: boolean): void {
 function resetHost(running: boolean, sessionsSupported: boolean): void {
   // The app that started a track is gone or restarted.
   dropTrack();
+  dropPages();
   hostSessions = sessionsSupported;
   // The first answer of a new worker is always written: storage may still hold the previous worker's state.
   const changed = !hostKnown || appRunning !== running || sessions.size > 0;
@@ -195,6 +201,7 @@ function storedSize(entry: Stored): number {
 /** The entry changed after insertion; recompute its size and persist it. */
 function changed(tabId: number, entry: Stored): void {
   tabs.get(tabId)?.buffer.resize(entry);
+  pages?.changed(entry);
   markDirty(tabId);
 }
 
@@ -226,6 +233,7 @@ async function flush(): Promise<boolean> {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   if (track?.tabId === tabId) endTrack();
+  if (pages?.tabId === tabId) pages.show(Date.now());
   tabs.delete(tabId);
   void chrome.storage.session.remove(`net:${tabId}`);
 });
@@ -236,7 +244,7 @@ const filter: chrome.webRequest.RequestFilter = { urls: ['<all_urls>'] };
 
 function entryFor(details: { tabId: number; requestId: string }): Stored | undefined {
   if (!state.network || details.tabId < 0) return undefined;
-  return tabs.get(details.tabId)?.byId.get(details.requestId);
+  return tabs.get(details.tabId)?.byId.get(details.requestId) ?? pages?.find(details.requestId);
 }
 
 const pendingBodies = new Map<string, string>();
@@ -260,6 +268,7 @@ chrome.webRequest.onBeforeRequest.addListener(
     if (body !== undefined && state.bodies) entry.requestBody = body;
     tab.buffer.push(entry);
     tab.byId.set(entry.requestId, entry);
+    pages?.request(entry, details.documentId);
     markDirty(details.tabId);
   },
   filter,
@@ -270,7 +279,7 @@ function onRequestBody(details: chrome.webRequest.OnBeforeRequestDetails): undef
   if (!state.bodies || details.tabId < 0) return;
   const body = requestBodyText(details.requestBody);
   if (body === undefined) return;
-  const entry = tabs.get(details.tabId)?.byId.get(details.requestId);
+  const entry = entryFor(details);
   if (entry) {
     entry.requestBody = body;
     changed(details.tabId, entry);
@@ -351,6 +360,8 @@ chrome.webRequest.onErrorOccurred.addListener((details) => {
   entry.endTime = details.timeStamp;
   entry.error = details.error;
   changed(details.tabId, entry);
+  // The browser shows its error page now; an aborted navigation (a download, a stop) keeps the current page.
+  if (entry.type === 'main_frame' && details.error !== 'net::ERR_ABORTED') pages?.blank(details.tabId, Math.round(details.timeStamp));
 }, filter);
 
 function headers(list: chrome.webRequest.HttpHeader[] | undefined): Header[] | undefined {
@@ -466,10 +477,25 @@ function parseTarget(input: unknown): CaptureTarget | undefined {
   return target;
 }
 
-async function capture(policyInput: unknown, target?: unknown): Promise<CaptureBundle> {
+async function capture(policyInput: unknown, target?: unknown, recording?: RecordingRef): Promise<CaptureBundle> {
+  const recorded = recording && pages?.id === recording.id ? pages : undefined;
+  if (recorded) dropPages();
   await ready;
   if (!isRecording(state)) throw new CaptureError('disabled', disabledMessage());
   const policy = normalizePolicy(policyInput, state);
+  // Without a known page (unknown id, only pages the extension cannot read) the answer is the same as for a screenshot.
+  const seen = recording && recorded?.finish(recording.startedAt, recording.durationMs);
+  const last = seen?.pages.at(-1);
+  if (recording && recorded && seen && last) {
+    return fitting({
+      page: { url: last.url, title: last.title, userAgent: navigator.userAgent, language: navigator.language, geometry: recorded.geometry },
+      entries: seen.entries,
+      network: seen.network,
+      video: { recording: { startedAt: recording.startedAt, durationMs: recording.durationMs }, pages: seen.pages, dropped: seen.dropped },
+      policy,
+      extensionVersion,
+    });
+  }
   const tab = await findTab(target);
   if (tab?.id === undefined) throw new CaptureError('no-tab', 'No browser tab found.');
 
@@ -488,7 +514,7 @@ async function capture(policyInput: unknown, target?: unknown): Promise<CaptureB
   const recent = buffered?.buffer.since(since) ?? [];
   const start = networkStart(recent, collected?.documentStart, collected?.restored === true);
   const network = recent.filter((entry) => entry.startTime >= start).map(({ time: _time, ...entry }) => entry);
-  const input = {
+  return fitting({
     page: collected?.page ?? {
       url: tab.url ?? '',
       title: tab.title ?? '',
@@ -501,8 +527,10 @@ async function capture(policyInput: unknown, target?: unknown): Promise<CaptureB
     network,
     policy,
     extensionVersion,
-  };
+  });
+}
 
+function fitting(input: BundleInput): CaptureBundle {
   const bundle = buildFittingBundle(input);
   if (!bundle) throw new CaptureError('too-large', `Context does not fit into ${MAX_BUNDLE_BYTES} bytes.`);
   return bundle;
@@ -632,6 +660,78 @@ chrome.runtime.onMessage.addListener((message: TrackJoinRequest | TrackFrameMess
   return false;
 });
 
+// ---------- pages of a video (pages.*) ----------
+
+let pages: PageRecording | undefined;
+// As trackGeneration: a pages.start that waited while a newer one or a stop came is abandoned.
+let pagesGeneration = 0;
+
+/** Discards the running recording without a reply. */
+function dropPages(): void {
+  pagesGeneration++;
+  if (!pages) return;
+  pages = undefined;
+  void chrome.storage.local.remove(PAGES_FLAG);
+}
+
+/** Starts recording the pages of the target window; without a readable window the later capture answers as for a screenshot. */
+async function startPages(message: Extract<HostToExtension, { type: 'pages.start' }>): Promise<void> {
+  const startedAt = Date.now();
+  dropPages();
+  const generation = pagesGeneration;
+  await ready;
+  if (!isRecording(state)) return;
+  const policy = normalizePolicy(message.policy, state);
+  const tab = await findTab(message.target);
+  const window = tab?.id === undefined ? undefined : await chrome.windows.get(tab.windowId).catch(() => undefined);
+  if (tab?.id === undefined || !window || generation !== pagesGeneration || !isRecording(state)) return;
+  const geometry = {
+    screenX: window.left ?? 0, screenY: window.top ?? 0, outerWidth: window.width ?? 0, outerHeight: window.height ?? 0,
+    innerWidth: 0, innerHeight: 0, devicePixelRatio: 0, scrollX: 0, scrollY: 0,
+  };
+  const recording = new PageRecording(message.id, tab.windowId, geometry, { console: policy.includeConsole, network: policy.includeNetwork });
+  pages = recording;
+  showTab(recording, tab.id, startedAt);
+  // Open documents announce themselves on this flag, new ones when they load.
+  await chrome.storage.local.set({ [PAGES_FLAG]: true });
+  // Dropped while the flag was being written: it must not stay.
+  if (!pages) await chrome.storage.local.remove(PAGES_FLAG);
+}
+
+function showTab(recording: PageRecording, tabId: number, time: number): void {
+  recording.show(time, tabId);
+  void chrome.tabs.get(tabId).then((tab) => {
+    if (tab.status !== 'loading' && readablePage(tab.url)) recording.known(tabId, tab.url, tab.title ?? '');
+  }).catch(() => undefined);
+}
+
+chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
+  if (pages?.windowId === windowId) showTab(pages, tabId, Date.now());
+});
+
+// A document reports itself (page-state); a page without a content script is only visible here.
+chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
+  if (pages && change.status === 'loading' && !readablePage(tab.url)) pages.blank(tabId, Date.now());
+});
+
+chrome.runtime.onMessage.addListener((message: PageStateMessage | PageEntryMessage, sender) => {
+  if (message?.type !== 'page-state' && message?.type !== 'page-entry') return false;
+  const tabId = sender.tab?.id;
+  if (!pages || tabId === undefined || sender.id !== chrome.runtime.id || sender.frameId !== 0) return false;
+  const document = sender.documentId ?? `frame:${tabId}`;
+  if (message.type === 'page-entry') {
+    const entry = sanitizePageEntry(message.entry);
+    if (entry) pages.log(tabId, document, entry, tabId === pages.tabId);
+    return false;
+  }
+  const { time, url, title, loaded } = message;
+  if (!Number.isFinite(time) || typeof url !== 'string' || typeof title !== 'string' || !readablePage(url)) return false;
+  const at = Math.min(Math.round(time), Date.now());
+  if (loaded === true) pages.open(tabId, document, at, url, title);
+  else pages.address(document, at, url, title);
+  return false;
+});
+
 // ---------- native bridge ----------
 
 let port: chrome.runtime.Port | undefined;
@@ -718,13 +818,21 @@ async function handleHost(input: unknown): Promise<void> {
       const asked = port;
       const reply = (answer: ExtensionToHost) => { if (port === asked && connected) send(answer); };
       try {
-        reply(captureResult(message.id, await capture(message.policy, message.target)));
+        reply(captureResult(message.id, await capture(message.policy, message.target, message.recording)));
       } catch (error) {
         const code = error instanceof CaptureError ? error.code : 'internal';
         reply(captureError(message.id, code, String((error as Error).message ?? error)));
       }
       return;
     }
+    case 'pages.start':
+      await startPages(message);
+      return;
+    case 'pages.stop':
+      if (pages?.id === message.id) dropPages();
+      // A start still looking for its window is abandoned.
+      else if (!pages) pagesGeneration++;
+      return;
     case 'record.start': {
       const startedAt = trackTime();
       const asked = port;

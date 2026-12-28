@@ -1,10 +1,9 @@
-import { buildHar, pairPageRequests } from './har.ts';
-import { summarize } from './summary.ts';
+import { buildHar, harOf, pairPageRequests } from './har.ts';
+import { sumPages, summarize, summarizePage } from './summary.ts';
 import { BODY_TOO_LARGE, redactBody, redactSecretsInText, redactUrl } from './redact.ts';
 import type {
   CaptureBundle,
   CapturePolicy,
-  CaptureSummary,
   ConsoleEntry,
   ElementInfo,
   ErrorEntry,
@@ -12,24 +11,36 @@ import type {
   PageEntry,
   PageInfo,
   PageRequestEntry,
+  RecordedPage,
 } from './types.ts';
 
 export interface BundleInput {
   page: PageInfo;
-  entries: PageEntry[];
+  entries: (PageEntry & { pageref?: string })[];
   elements?: ElementInfo[];
-  network: NetworkEntry[];
+  network: (NetworkEntry & { pageref?: string })[];
+  /** A video with known pages: every entry has a `pageref` to one of them. */
+  video?: { recording: NonNullable<CaptureBundle['recording']>; pages: RecordedPage[]; dropped: number };
   policy: CapturePolicy;
   extensionVersion: string;
   now?: number;
 }
 
+/** What describes the full data also in a reduced bundle. */
+type Summaries = Pick<CaptureBundle, 'summary' | 'pages'>;
+
 /** Assembles the context bundle; all redaction happens here, right before it leaves the browser. */
-export function buildBundle(input: BundleInput, summary?: CaptureSummary): CaptureBundle {
+export function buildBundle(input: BundleInput, full?: Summaries): CaptureBundle {
   const { policy } = input;
   const logs = input.entries.filter((entry): entry is ConsoleEntry | ErrorEntry => entry.kind !== 'request');
   const pageRequests = input.entries.filter((entry): entry is PageRequestEntry => entry.kind === 'request');
   const network = policy.includeNetwork ? input.network : [];
+  const { video } = input;
+  const own = video && { logs: byPage(policy.includeConsole ? logs : []), network: byPage(network), pageRequests: byPage(policy.includeNetwork ? pageRequests : []) };
+  const pages = own && video.pages.map((page) => ({
+    page, logs: own.logs.get(page.id) ?? [], network: own.network.get(page.id) ?? [], pageRequests: own.pageRequests.get(page.id) ?? [],
+  }));
+  const summaries = full ? undefined : pages?.map(({ page, logs, network, pageRequests }) => summarizePage(logs, network, pageRequests, policy, page.url));
 
   const bundle: CaptureBundle = {
     format: 'screenshot-note-context',
@@ -38,24 +49,42 @@ export function buildBundle(input: BundleInput, summary?: CaptureSummary): Captu
     extensionVersion: input.extensionVersion,
     page: { ...input.page, url: redactUrl(input.page.url, policy) },
     policy,
-    summary: summary ?? summarize(policy.includeConsole ? logs : [], network, policy.includeNetwork ? pageRequests : [], policy, input.page.url),
+    ...(video && pages ? {
+      recording: video.recording,
+      pages: full?.pages ?? pages.map(({ page }, i) => ({ ...page, url: redactUrl(page.url, policy), summary: summaries![i].counts })),
+    } : {}),
+    summary: full?.summary ?? (summaries ? sumPages(summaries) : summarize(policy.includeConsole ? logs : [], network, policy.includeNetwork ? pageRequests : [], policy, input.page.url)),
     console: policy.includeConsole ? logs.map((entry) => redactLogUrls(entry, policy)) : [],
   };
   if (policy.includeNetwork) {
-    bundle.har = buildHar({
-      network,
-      pageRequests,
-      pageUrl: input.page.url,
-      pageTitle: input.page.title,
-      extensionVersion: input.extensionVersion,
-      policy,
-    });
+    bundle.har = video && pages
+      ? harOf(input.extensionVersion, pages.map(({ page, network, pageRequests }) => ({
+          network, pageRequests, pageUrl: page.url, pageTitle: page.title, policy, pageId: page.id, startedAt: video.recording.startedAt + page.visible[0][0],
+        })))
+      : buildHar({
+          network,
+          pageRequests,
+          pageUrl: input.page.url,
+          pageTitle: input.page.title,
+          extensionVersion: input.extensionVersion,
+          policy,
+        });
   }
   if (policy.includeElements && input.elements) {
     // The accessible name is page text too, so it is omitted without texts.
     bundle.elements = policy.includeElementText ? input.elements : input.elements.map(({ text: _text, name: _name, ...rest }) => rest);
   }
   return bundle;
+}
+
+function byPage<T extends object>(list: (T & { pageref?: string })[]): Map<string | undefined, T[]> {
+  const pages = new Map<string | undefined, T[]>();
+  for (const entry of list) {
+    const own = pages.get(entry.pageref);
+    if (own) own.push(entry);
+    else pages.set(entry.pageref, [entry]);
+  }
+  return pages;
 }
 
 function redactLogUrls<T extends ConsoleEntry | ErrorEntry>(entry: T, policy: CapturePolicy): T {
@@ -86,18 +115,22 @@ export function bundleBytes(value: unknown): number {
  * The summary always describes the full data. Returns undefined when even an empty bundle does not fit.
  */
 export function buildFittingBundle(input: BundleInput, limit = MAX_BUNDLE_BYTES): CaptureBundle | undefined {
+  const bundle = fittingBundle(input, limit), pages = input.video?.dropped;
+  return bundle && pages ? { ...bundle, trimmed: { ...(bundle.trimmed ?? { bodies: false, network: 0, console: 0, elements: 0 }), pages } } : bundle;
+}
+
+function fittingBundle(input: BundleInput, limit: number): CaptureBundle | undefined {
   const full = buildBundle(input);
   let size = bundleBytes(full);
-  if (size <= limit) return full;
+  if (size <= (input.video?.dropped ? limit - TRIMMED_RESERVE : limit)) return full;
   // Reserve for the `trimmed` metadata, added after measuring.
   const maxBytes = limit - TRIMMED_RESERVE;
-  const { summary } = full;
   const trimmed = { bodies: input.policy.includeBodies, network: 0, console: 0, elements: 0 };
   const base: BundleInput = { ...input, policy: { ...input.policy, includeBodies: false } };
   if (input.policy.includeBodies) {
-    const partial = dropLargestBodies(input, summary, size, maxBytes);
+    const partial = dropLargestBodies(input, full, size, maxBytes);
     if (partial) return { ...partial.bundle, trimmed: { ...trimmed, bodies: false, largeBodies: partial.dropped } };
-    const bundle = buildBundle(base, summary);
+    const bundle = buildBundle(base, full);
     size = bundleBytes(bundle);
     if (size <= maxBytes) return { ...bundle, trimmed };
   }
@@ -105,10 +138,10 @@ export function buildFittingBundle(input: BundleInput, limit = MAX_BUNDLE_BYTES)
   // Size without network and console entries; if it does not fit, elements are dropped.
   const empty: BundleInput = { ...base, network: [], entries: [] };
   let elements = base.elements;
-  let fixed = bundleBytes(buildBundle(empty, summary));
+  let fixed = bundleBytes(buildBundle(empty, full));
   while (fixed > maxBytes && elements && elements.length > 0) {
     elements = elements.slice(0, Math.floor(elements.length / 2));
-    fixed = bundleBytes(buildBundle({ ...empty, elements }, summary));
+    fixed = bundleBytes(buildBundle({ ...empty, elements }, full));
   }
   if (fixed > maxBytes) return undefined;
 
@@ -131,7 +164,7 @@ export function buildFittingBundle(input: BundleInput, limit = MAX_BUNDLE_BYTES)
     }
     const network = base.network.filter((entry) => kept.has(entry));
     const entries = base.entries.filter((entry) => kept.has(entry));
-    const bundle = buildBundle({ ...base, network, entries, elements }, summary);
+    const bundle = buildBundle({ ...base, network, entries, elements }, full);
     if (bundleBytes(bundle) <= maxBytes) {
       const logs = (list: BundleInput['entries']) => list.filter((entry) => entry.kind !== 'request').length;
       trimmed.network = base.network.length - network.length;
@@ -141,7 +174,7 @@ export function buildFittingBundle(input: BundleInput, limit = MAX_BUNDLE_BYTES)
     }
     budget *= 0.7;
   }
-  const bundle = buildBundle({ ...empty, elements }, summary);
+  const bundle = buildBundle({ ...empty, elements }, full);
   return { ...bundle, trimmed: { ...trimmed, network: base.network.length, console: base.entries.filter((entry) => entry.kind !== 'request').length, elements: (base.elements?.length ?? 0) - (elements?.length ?? 0) } };
 }
 
@@ -151,7 +184,7 @@ type BodyField = 'requestBody' | 'responseBody';
  * Drops bodies from the largest until the bundle fits; small bodies stay.
  * Returns undefined when a few rounds are not enough; then all bodies are dropped.
  */
-function dropLargestBodies(input: BundleInput, summary: CaptureSummary, size: number, maxBytes: number): { bundle: CaptureBundle; dropped: number } | undefined {
+function dropLargestBodies(input: BundleInput, full: Summaries, size: number, maxBytes: number): { bundle: CaptureBundle; dropped: number } | undefined {
   const { policy } = input;
   const bodies: { list: 'network' | 'entries'; index: number; field: BodyField; size: number }[] = [];
   // Size is the body length after redaction; markers and truncated bodies take almost nothing.
@@ -184,7 +217,7 @@ function dropLargestBodies(input: BundleInput, summary: CaptureSummary, size: nu
       if (body.list === 'network') network[body.index] = { ...network[body.index], [body.field]: BODY_TOO_LARGE };
       else entries[body.index] = { ...(entries[body.index] as PageRequestEntry), [body.field]: BODY_TOO_LARGE, ...(body.field === 'responseBody' ? { truncated: false } : {}) };
     }
-    const bundle = buildBundle({ ...input, network, entries }, summary);
+    const bundle = buildBundle({ ...input, network, entries }, full);
     size = bundleBytes(bundle);
     if (size <= maxBytes) return { bundle, dropped };
   }

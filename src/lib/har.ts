@@ -12,10 +12,28 @@ interface HarInput {
   policy: CapturePolicy;
 }
 
+type PageHarInput = Omit<HarInput, 'extensionVersion'> & { pageId: string; startedAt?: number };
+
 /** Builds HAR 1.2 from webRequest data and page-level fetch/XHR records. */
-export function buildHar(input: HarInput): unknown {
-  const { policy } = input;
-  const pageId = 'page_1';
+export function buildHar({ extensionVersion, ...input }: HarInput): unknown {
+  return harOf(extensionVersion, [{ ...input, pageId: 'page_1' }]);
+}
+
+/** HAR with one page per item; another site is judged by the page the request belongs to. */
+export function harOf(extensionVersion: string, inputs: PageHarInput[]): { log: { pages: unknown[]; entries: unknown[] } & Record<string, unknown> } {
+  const pages = inputs.map(harPage);
+  return {
+    log: {
+      version: '1.2',
+      creator: { name: 'Screenshot Note', version: extensionVersion },
+      pages: pages.map(({ page }) => page),
+      entries: pages.flatMap(({ entries }) => entries).sort((a, b) => a.startedDateTime.localeCompare(b.startedDateTime)),
+    },
+  };
+}
+
+function harPage(input: PageHarInput) {
+  const { policy, pageId } = input;
   const used = new Set<PageRequestEntry>();
   const sorted = input.network.slice().sort((a, b) => a.startTime - b.startTime);
   const pageSite = siteOf(input.pageUrl);
@@ -63,25 +81,14 @@ export function buildHar(input: HarInput): unknown {
       // Skip.
     }
   }
-  entries.sort((a, b) => a.startedDateTime.localeCompare(b.startedDateTime));
-
-  const firstStart = sorted[0]?.startTime ?? Date.now();
-  return {
-    log: {
-      version: '1.2',
-      creator: { name: 'Screenshot Note', version: input.extensionVersion },
-      pages: [
-        {
-          startedDateTime: new Date(firstStart).toISOString(),
-          id: pageId,
-          title: redactUrl(input.pageUrl, policy),
-          pageTimings: {},
-          _title: input.pageTitle,
-        },
-      ],
-      entries,
-    },
+  const page = {
+    startedDateTime: new Date(input.startedAt ?? sorted[0]?.startTime ?? Date.now()).toISOString(),
+    id: pageId,
+    title: redactUrl(input.pageUrl, policy),
+    pageTimings: {},
+    _title: input.pageTitle,
   };
+  return { page, entries };
 }
 
 /** Pairs webRequest entries with page entries the same way as the HAR does. */

@@ -5,6 +5,7 @@ import { CHANNEL_ACK, CHANNEL_HELLO, CHANNEL_READY, isChannelMessage, isNetworkE
 import { MAX_BUFFER_CHARS, entrySize, sanitizePageEntry } from './lib/page-entry.ts';
 import { RingBuffer } from './lib/ring-buffer.ts';
 import { isTrackSession, startPageTrack, type PageTrack } from './lib/track-page.ts';
+import { PAGES_FLAG } from './lib/pages.ts';
 import { TRACK_FLAG, type ElementDescription, type TrackFrame } from './lib/track.ts';
 import type { HostState, PageEntry, PageInfo, RecordingState } from './lib/types.ts';
 
@@ -42,6 +43,21 @@ export interface TrackFrameReply {
   ok: boolean;
 }
 
+/** During a video: this document's address and title; `loaded` when it became the tab's page at `time` (loaded or restored). */
+export interface PageStateMessage {
+  type: 'page-state';
+  time: number;
+  url: string;
+  title: string;
+  loaded?: true;
+}
+
+/** During a video: an entry leaves the page at once, so it survives a navigation. */
+export interface PageEntryMessage {
+  type: 'page-entry';
+  entry: PageEntry;
+}
+
 export interface CollectResponse {
   page: PageInfo;
   /** Date.now() when this document's content script started or the page was restored; network records are cut at its document request. */
@@ -65,8 +81,10 @@ globalThis.addEventListener?.('pageshow', (event) => {
 });
 
 const buffer = new RingBuffer<PageEntry>(2_000, DEFAULT_SETTINGS.bufferMs, MAX_BUFFER_CHARS, entrySize);
-// Nothing is kept until settings load.
 let state: RecordingState = OFF;
+// Entries from the page load arrive before the settings; they wait here and are dropped when recording turns out to be off.
+let early: string[] | undefined = [];
+let earlyChars = 0;
 
 let port: MessagePort | undefined;
 // The MAIN script confirmed the port; no further handshake is accepted.
@@ -76,10 +94,19 @@ let pending: MessagePort[] = [];
 const MAX_PENDING = 4;
 
 function onEntry(data: unknown): void {
-  if (!isRecording(state) || typeof data !== 'string' || data.length > MAX_EVENT_CHARS) return;
+  if (typeof data !== 'string' || data.length > MAX_EVENT_CHARS) return;
+  if (early) {
+    earlyChars += data.length;
+    if (earlyChars <= MAX_BUFFER_CHARS) early.push(data);
+    return;
+  }
+  if (!isRecording(state)) return;
   try {
     const entry = sanitizePageEntry(JSON.parse(data));
-    if (entry && recorded(entry)) buffer.push(state.bodies ? entry : withoutBodies(entry));
+    if (!entry || !recorded(entry)) return;
+    const allowed = state.bodies ? entry : withoutBodies(entry);
+    buffer.push(allowed);
+    if (reporting) send({ type: 'page-entry', entry: allowed });
   } catch {
     // Ignore garbage.
   }
@@ -143,12 +170,59 @@ function withoutBodies(entry: PageEntry): PageEntry {
   return rest;
 }
 
-chrome.storage.local.get(['settings', 'host', 'disclosureSeen', TRACK_FLAG]).then(({ [TRACK_FLAG]: tracking, ...values }) => {
+chrome.storage.local.get(['settings', 'host', 'disclosureSeen', TRACK_FLAG, PAGES_FLAG]).then(({ [TRACK_FLAG]: tracking, [PAGES_FLAG]: recordingPages, ...values }) => {
+  if (recordingPages === true) reportPage();
   // A change that arrived before the first read is newer and wins.
   stored = { ...values, ...stored };
   applyState();
+  const waiting = early ?? [];
+  early = undefined;
+  for (const entry of waiting) onEntry(entry);
   if (tracking === true) void joinTrack();
 });
+
+// ---------- pages of a video ----------
+
+// The title has no event of its own; a page rarely changes it, so a slow check is enough.
+const TITLE_CHECK_MS = 500;
+let reporting: ReturnType<typeof setInterval> | undefined;
+let reported = '';
+
+function send(message: PageStateMessage | PageEntryMessage): void {
+  void chrome.runtime.sendMessage(message).catch(() => undefined);
+}
+
+/** Reports this document as the tab's page and follows its address and title until the recording ends. */
+function reportPage(): void {
+  if (window.top !== window || reporting) return;
+  // A prerendered page is not visible yet.
+  if ((document as { prerendering?: boolean }).prerendering) {
+    document.addEventListener('prerenderingchange', () => {
+      documentStart = Date.now();
+      void chrome.storage.local.get(PAGES_FLAG).then((values) => { if (values[PAGES_FLAG] === true) reportPage(); });
+    }, { once: true });
+    return;
+  }
+  reporting = setInterval(reportChange, TITLE_CHECK_MS);
+  reported = `${location.href}\n${document.title}`;
+  send({ type: 'page-state', time: documentStart, url: location.href, title: document.title, loaded: true });
+}
+
+function reportChange(): void {
+  const current = `${location.href}\n${document.title}`;
+  if (!reporting || current === reported) return;
+  reported = current;
+  send({ type: 'page-state', time: Date.now(), url: location.href, title: document.title });
+}
+
+function stopReporting(): void {
+  clearInterval(reporting);
+  reporting = undefined;
+}
+
+// Address changes without a load (history.pushState, hash routes).
+(globalThis as { navigation?: EventTarget }).navigation?.addEventListener('currententrychange', reportChange);
+globalThis.addEventListener?.('pagehide', reportChange);
 
 // ---------- element track ----------
 
@@ -189,9 +263,17 @@ globalThis.addEventListener?.('pageshow', (event) => {
   if (!(event as PageTransitionEvent).persisted) return;
   // The page track stopped itself on pagehide; a resume would revive nothing.
   stopTrack();
-  void chrome.storage.local.get(TRACK_FLAG).then((values) => { if (values[TRACK_FLAG] === true) void joinTrack(); });
+  stopReporting();
+  void chrome.storage.local.get([TRACK_FLAG, PAGES_FLAG]).then((values) => {
+    if (values[TRACK_FLAG] === true) void joinTrack();
+    if (values[PAGES_FLAG] === true) reportPage();
+  });
 });
 chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes[PAGES_FLAG]) {
+    if (changes[PAGES_FLAG].newValue === true) reportPage();
+    else stopReporting();
+  }
   if (area !== 'local' || (!changes.settings && !changes.host && !changes.disclosureSeen)) return;
   if (changes.settings) stored.settings = changes.settings.newValue;
   if (changes.host) stored.host = changes.host.newValue;

@@ -127,6 +127,16 @@ export interface CaptureSummary {
   requestCount: number;
 }
 
+/** A page seen in a video (ADR 0013); `visible` are spans [from, to) in milliseconds of the video. */
+export interface RecordedPage {
+  id: string;
+  url: string;
+  title: string;
+  visible: [number, number][];
+}
+
+export type PageSummary = Omit<CaptureSummary, 'failedRequests'> & { failedCount: number };
+
 export interface CaptureBundle {
   format: 'screenshot-note-context';
   version: 1;
@@ -134,12 +144,15 @@ export interface CaptureBundle {
   extensionVersion: string;
   page: PageInfo;
   policy: CapturePolicy;
+  /** Only for a video with known pages, always both: first frame (epoch ms), length and the pages in order of appearance. */
+  recording?: { startedAt: number; durationMs: number };
+  pages?: (RecordedPage & { summary: PageSummary })[];
   summary: CaptureSummary;
-  console: (ConsoleEntry | ErrorEntry)[];
+  console: ((ConsoleEntry | ErrorEntry) & { pageref?: string })[];
   har?: unknown;
   elements?: ElementInfo[];
   /** Only for a bundle reduced for size: whether bodies were dropped and how many entries. */
-  trimmed?: { bodies: boolean; network: number; console: number; elements: number; largeBodies?: number };
+  trimmed?: { bodies: boolean; network: number; console: number; elements: number; largeBodies?: number; pages?: number };
 }
 
 /** app: while the Mac app runs; session: only while the app reports an open session; off: never. */

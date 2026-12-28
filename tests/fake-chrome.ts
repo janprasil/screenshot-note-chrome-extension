@@ -51,6 +51,7 @@ export interface FakeTab {
   active: boolean;
   url: string;
   title: string;
+  status?: string;
 }
 
 export interface FakeWindow {
@@ -79,6 +80,8 @@ export interface FakeChromeOptions {
   host?: Record<string, unknown>;
   // The user confirmed the first-run notice; true by default, false for a fresh install.
   disclosureSeen?: boolean;
+  // The user confirmed the notice with the pages of a video; true by default.
+  disclosurePagesSeen?: boolean;
 }
 
 export const RUNNING_APP = { type: 'hello', protocol: 1, app: { version: '4.8.0', running: true }, features: ['session'] };
@@ -90,6 +93,7 @@ export function installFakeChrome(options: FakeChromeOptions = {}) {
   if (options.settings) local.data.settings = options.settings;
   if (options.host) local.data.host = options.host;
   if (options.disclosureSeen !== false) local.data.disclosureSeen = true;
+  if (options.disclosureSeen !== false && options.disclosurePagesSeen !== false) local.data.disclosurePagesSeen = true;
   if (options.session) session.data = structuredClone(options.session);
   const windows = options.windows ?? [
     { id: 1, focused: true, left: 0, top: 0, width: 1200, height: 800, tabs: [{ id: 1, windowId: 1, active: true, url: 'https://app.example.com/', title: 'App' }] },
@@ -129,6 +133,7 @@ export function installFakeChrome(options: FakeChromeOptions = {}) {
       query: async () => structuredClone(allTabs()),
       onRemoved: new FakeEvent(),
       onActivated: new FakeEvent(),
+      onUpdated: new FakeEvent(),
       created: [] as any[],
       async create(properties: any) {
         this.created.push(properties);
@@ -153,6 +158,11 @@ export function installFakeChrome(options: FakeChromeOptions = {}) {
       },
     },
     windows: {
+      get: async (id: number) => {
+        const window = windows.find((candidate) => candidate.id === id);
+        if (!window) throw new Error('No window');
+        return structuredClone(window);
+      },
       getAll: async () => structuredClone(windows),
       getLastFocused: async () => structuredClone(options.lastFocused !== undefined ? windows.find((window) => window.id === options.lastFocused) ?? { id: options.lastFocused } : windows.find((window) => window.focused) ?? windows[0]),
     },
@@ -219,10 +229,14 @@ export class FakeMessageChannel {
 }
 
 /** Loads content.ts with a minimal document and window. */
-export async function loadContent(settings: Record<string, unknown> = { recordBodies: false, bufferMs: 300_000 }, options: { mainFirst?: boolean; host?: Record<string, unknown>; disclosureSeen?: boolean } = {}) {
+export async function loadContent(settings: Record<string, unknown> = { recordBodies: false, bufferMs: 300_000 }, options: { mainFirst?: boolean; early?: unknown[]; settingsDelayMs?: number; host?: Record<string, unknown>; disclosureSeen?: boolean } = {}) {
   const fake = installFakeChrome({ settings, disclosureSeen: options.disclosureSeen });
   // The background reports the app state through local storage; a running app by default.
   fake.local.data.host = options.host ?? { appRunning: true, sessionActive: false };
+  if (options.settingsDelayMs) {
+    const get = fake.local.get.bind(fake.local);
+    fake.local.get = async (keys) => { await new Promise((resolve) => setTimeout(resolve, options.settingsDelayMs)); return get(keys); };
+  }
   const document = new EventTarget() as EventTarget & { title: string };
   document.title = 'Page';
   const window = Object.assign(new EventTarget(), { screenX: 0, screenY: 0, outerWidth: 1200, outerHeight: 800, innerWidth: 1200, innerHeight: 700, devicePixelRatio: 2, scrollX: 0, scrollY: 0 }) as any;
@@ -240,6 +254,8 @@ export async function loadContent(settings: Record<string, unknown> = { recordBo
     mainPort = event.ports[0] as FakePort;
     mainPort.onmessage = (message) => config.push(message.data);
     mainPort.postMessage({ type: 'screenshot-note:ack' });
+    // Entries the page produced before the handshake.
+    for (const entry of options.early ?? []) mainPort.postMessage(JSON.stringify(entry));
   });
   // The MAIN script announces ready before the content script sends hello; both messages are in flight.
   if (options.mainFirst) window.postMessage({ type: 'screenshot-note:ready' }, '*');

@@ -12,10 +12,28 @@ interface HarInput {
   policy: CapturePolicy;
 }
 
+type PageHarInput = Omit<HarInput, 'extensionVersion'> & { pageId: string; startedAt?: number };
+
 /** Builds HAR 1.2 from webRequest data and page-level fetch/XHR records. */
-export function buildHar(input: HarInput): unknown {
-  const { policy } = input;
-  const pageId = 'page_1';
+export function buildHar({ extensionVersion, ...input }: HarInput): unknown {
+  return harOf(extensionVersion, [{ ...input, pageId: 'page_1' }]);
+}
+
+/** HAR with one page per item; another site is judged by the page the request belongs to. */
+export function harOf(extensionVersion: string, inputs: PageHarInput[]): { log: { pages: unknown[]; entries: unknown[] } & Record<string, unknown> } {
+  const pages = inputs.map(harPage);
+  return {
+    log: {
+      version: '1.2',
+      creator: { name: 'Screenshot Note', version: extensionVersion },
+      pages: pages.map(({ page }) => page),
+      entries: pages.flatMap(({ entries }) => entries).sort((a, b) => a.startedDateTime.localeCompare(b.startedDateTime)),
+    },
+  };
+}
+
+function harPage(input: PageHarInput) {
+  const { policy, pageId } = input;
   const used = new Set<PageRequestEntry>();
   const sorted = input.network.slice().sort((a, b) => a.startTime - b.startTime);
   const pageSite = siteOf(input.pageUrl);
@@ -63,25 +81,14 @@ export function buildHar(input: HarInput): unknown {
       // Skip.
     }
   }
-  entries.sort((a, b) => a.startedDateTime.localeCompare(b.startedDateTime));
-
-  const firstStart = sorted[0]?.startTime ?? Date.now();
-  return {
-    log: {
-      version: '1.2',
-      creator: { name: 'Screenshot Note', version: input.extensionVersion },
-      pages: [
-        {
-          startedDateTime: new Date(firstStart).toISOString(),
-          id: pageId,
-          title: redactUrl(input.pageUrl, policy),
-          pageTimings: {},
-          _title: input.pageTitle,
-        },
-      ],
-      entries,
-    },
+  const page = {
+    startedDateTime: new Date(input.startedAt ?? sorted[0]?.startTime ?? Date.now()).toISOString(),
+    id: pageId,
+    title: redactUrl(input.pageUrl, policy),
+    pageTimings: {},
+    _title: input.pageTitle,
   };
+  return { page, entries };
 }
 
 /** Pairs webRequest entries with page entries the same way as the HAR does. */
@@ -100,14 +107,13 @@ function matchPageRequest(entry: NetworkEntry, pages: PageRequestEntry[], used: 
   let best: PageRequestEntry | undefined;
   let bestDelta = Infinity;
   for (const page of pages) {
-    if (used.has(page) || typeof page.method !== 'string' || typeof page.url !== 'string' || !Number.isFinite(page.time)) continue;
-    if (page.method.toUpperCase() !== entry.method.toUpperCase()) continue;
-    if (!sameUrl(page.url, entry.url)) continue;
+    // The time decides first: a long video has thousands of requests and the rest is slower. An invalid time never passes.
     const delta = Math.abs(page.time - entry.startTime);
-    if (delta < MATCH_WINDOW_MS && delta < bestDelta) {
-      best = page;
-      bestDelta = delta;
-    }
+    if (!(delta < MATCH_WINDOW_MS && delta < bestDelta) || used.has(page)) continue;
+    if (typeof page.method !== 'string' || typeof page.url !== 'string') continue;
+    if (page.method.toUpperCase() !== entry.method.toUpperCase() || !sameUrl(page.url, entry.url)) continue;
+    best = page;
+    bestDelta = delta;
   }
   if (best) used.add(best);
   return best;

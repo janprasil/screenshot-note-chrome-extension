@@ -1,4 +1,4 @@
-import { DOWNLOAD_URL } from '../lib/defaults.ts';
+import { DISCLOSURE_CONFIRMED, DOWNLOAD_URL } from '../lib/defaults.ts';
 import { appState, byId as $, localize } from '../lib/page-ui.ts';
 
 // Opened in a tab after installation: what the extension does and the notice to confirm; after that, whether the Mac app is reachable.
@@ -25,10 +25,17 @@ function showDone(done: boolean): void {
   }
 }
 
-$('confirm').addEventListener('click', () => void chrome.storage.local.set({ disclosureSeen: true }));
+async function refreshNotice(): Promise<void> {
+  const { disclosureSeen, disclosurePagesSeen } = await chrome.storage.local.get(['disclosureSeen', 'disclosurePagesSeen']);
+  // Who confirmed an older notice sees only what is new.
+  if (disclosureSeen === true) $('disclosureText').textContent = chrome.i18n.getMessage('disclosurePages');
+  showDone(disclosureSeen === true && disclosurePagesSeen === true);
+}
+
+$('confirm').addEventListener('click', () => void chrome.storage.local.set(DISCLOSURE_CONFIRMED));
 $('close').addEventListener('click', () => window.close());
 // Confirming here or in the popup both end up in storage.
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && 'disclosureSeen' in changes) showDone(changes.disclosureSeen.newValue === true);
+  if (area === 'local' && ('disclosureSeen' in changes || 'disclosurePagesSeen' in changes)) void refreshNotice();
 });
-void chrome.storage.local.get('disclosureSeen').then(({ disclosureSeen }) => showDone(disclosureSeen === true));
+void refreshNotice();

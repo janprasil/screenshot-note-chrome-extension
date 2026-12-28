@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { effectiveSettings } from '../src/lib/defaults.ts';
+import { DISCLOSURE_CONFIRMED, effectiveSettings } from '../src/lib/defaults.ts';
 import { loadBackground, loadContent } from './fake-chrome.ts';
 
 const tick = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -52,6 +52,21 @@ test('install and update open the notice in a tab only when it was not confirmed
   seen.chrome.runtime.onInstalled.fire({ reason: 'install' });
   await tick();
   assert.deepEqual(seen.chrome.tabs.created, []);
+});
+
+test('pages of a video wait for the renewed notice; everything else keeps recording', async () => {
+  const bg = await loadBackground({ settings: app, disclosurePagesSeen: false });
+  bg.chrome.runtime.onInstalled.fire({ reason: 'update' });
+  await tick();
+  assert.deepEqual(bg.chrome.tabs.created, [{ url: 'chrome-extension://ext/welcome.html' }]);
+  assert.equal((await status(bg)).recording, true);
+  bg.port.onMessage.fire({ type: 'pages.start', id: 'one' });
+  await tick();
+  assert.equal('recordPages' in bg.local.data, false);
+  await bg.local.set(DISCLOSURE_CONFIRMED);
+  bg.port.onMessage.fire({ type: 'pages.start', id: 'two' });
+  await tick();
+  assert.equal(bg.local.data.recordPages, true);
 });
 
 test('the content script records nothing before consent', async () => {

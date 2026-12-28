@@ -1,13 +1,13 @@
-import { DOWNLOAD_URL, readSettings } from '../lib/defaults.ts';
+import { DISCLOSURE_CONFIRMED, DOWNLOAD_URL, readSettings } from '../lib/defaults.ts';
 import { appState, byId as $, localize } from '../lib/page-ui.ts';
 import type { CaptureBundle, RecorderSettings } from '../lib/types.ts';
 
 localize();
 
 async function load(): Promise<void> {
-  const { settings: stored, disclosureSeen } = await chrome.storage.local.get(['settings', 'disclosureSeen']);
+  const { settings: stored, disclosureSeen, disclosurePagesSeen } = await chrome.storage.local.get(['settings', 'disclosureSeen', 'disclosurePagesSeen']);
   // The notice about default recording (Chrome Web Store prominent disclosure) stays until the user confirms it.
-  showMain(disclosureSeen === true);
+  showMain(disclosureSeen === true, disclosurePagesSeen === true);
   const settings = readSettings(stored);
   $<HTMLSelectElement>('mode').value = settings.mode;
   $<HTMLInputElement>('recordConsole').checked = settings.recordConsole;
@@ -19,8 +19,10 @@ async function load(): Promise<void> {
 }
 
 // Before consent the popup is only the notice: no status, warning or settings.
-function showMain(seen: boolean): void {
-  $('disclosure').hidden = seen;
+// Who confirmed an older notice sees only what is new, above the usual popup.
+function showMain(seen: boolean, pagesSeen: boolean): void {
+  $('disclosure').hidden = seen && pagesSeen;
+  if (seen && !pagesSeen) $('disclosureText').textContent = chrome.i18n.getMessage('disclosurePages');
   $('main').hidden = !seen;
 }
 
@@ -92,8 +94,8 @@ function download(name: string, data: unknown): void {
 
 for (const id of ['mode', 'recordConsole', 'recordNetwork', 'recordBodies', 'bufferMs']) $(id).addEventListener('change', () => void save());
 $('disclosureOk').addEventListener('click', async () => {
-  await chrome.storage.local.set({ disclosureSeen: true });
-  showMain(true);
+  await chrome.storage.local.set(DISCLOSURE_CONFIRMED);
+  showMain(true, true);
   await refreshStatus();
 });
 $('export').addEventListener('click', () => void exportBundle().catch((error) => showError(String(error))));

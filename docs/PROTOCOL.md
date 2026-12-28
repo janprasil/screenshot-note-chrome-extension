@@ -44,7 +44,7 @@ Extension → host:
 
 | type | fields | meaning |
 |---|---|---|
-| `hello` | `protocol`, `extensionVersion`, `browser`, `features?` | sent after connecting; `features` is `["session", "record"]` |
+| `hello` | `protocol`, `extensionVersion`, `browser`, `features?` | sent after connecting; `features` is `["session", "record", "pages"]` |
 | `pong` | `id`, `protocol`, `enabled`, `recording?` | reply to `ping`; `recording` says whether anything is recorded right now |
 | `capture.result` | `id`, `bundle` | result, format below |
 | `capture.error` | `id`, `code`, `message` | `disabled` (nothing recorded right now; before the first-run notice is confirmed the message says so), `no-tab`, `too-large`, `internal` |
@@ -55,13 +55,15 @@ Host → extension:
 
 | type | fields | meaning |
 |---|---|---|
-| `hello` | `protocol`, `app?: {version, running}`, `features?` | confirms the connection; the app sends `features: ["session"]` |
+| `hello` | `protocol`, `app?: {version, running}`, `features?` | confirms the connection; the app sends `features: ["session", "record", "pages"]` (older apps fewer) |
 | `ping` | `id` | availability check |
-| `capture.request` | `id`, `policy?`, `target?` | asks for context |
+| `capture.request` | `id`, `policy?`, `target?`, `recording?` | asks for context; `recording` asks for the pages of a video, see [Pages of a video](#pages-of-a-video) |
 | `session.start` | `session` | a session is open in the app |
 | `session.end` | `session` | the session was saved or discarded |
 | `record.start` | `id`, `target?`, `policy?`, `intervalMs?` | start the element track of a video recording |
 | `record.stop` | `id` | end it and send `record.result` |
+| `pages.start` | `id`, `target?`, `policy?` | start recording the pages of a video |
+| `pages.stop` | `id` | discard that recording, no reply |
 
 The message shapes live in `src/lib/messages.ts` (`HostToExtension`, `ExtensionToHost`, `CaptureErrorCode`). The extension connects only after a host `hello` with the same `protocol`; until then it ignores the host's other messages. A `hello` with another `protocol` is reported in the popup (which side to update) and nothing is recorded. A malformed message is dropped.
 
@@ -147,6 +149,30 @@ While the app records a video of a browser window, the extension streams where p
 - `docs/test-pages/record-track.html` describes a manual check of the track against the real rects with the dev host (`kill -USR2`).
 - `docs/fixtures/record-track.json` is a copy of the ADR fixture; `record-result.json` and `record-error.json` are generated like the other fixtures.
 
+### Pages of a video
+
+The context of a video covers every page seen in the recorded window (ADR 0013 in the `screenshot-note-project` repository). The protocol stays 1: both sides announce the feature `pages`, and the app sends `pages.*` only to a connection that announced it. Without it the context describes the page open at the end, as before.
+
+- `pages.start { id, target?, policy? }`: before the countdown, `target` and `policy` as in `capture.request`; only `includeConsole` and `includeNetwork` of the policy matter here. It does not depend on `record.*`. There is no reply: a recording that could not start shows as a bundle without `pages`.
+- `capture.request` with `recording: { id, startedAt, durationMs }` ends it. `startedAt` is the first frame of the video (epoch ms), `durationMs` its length. The reply is an ordinary `capture.result` whose bundle has `recording` and `pages` (always both or neither). An unknown `id`, an invalid `recording`, or a video in which no readable page was seen gives the same reply as without `recording`. Such a bundle has no `elements`.
+- `pages.stop { id }` discards the recording (cancelled or failed). A new `pages.start`, a new `hello`, a lost connection, recording switched off in the extension and a restart of the service worker discard it too.
+
+```jsonc
+"recording": { "startedAt": 1798452000000, "durationMs": 30000 },
+"pages": [ { "id": "page_3", "url", "title", "visible": [[12000, 15000], [20000, 24000]],
+             "summary": { "consoleErrors", "consoleWarnings", "uncaughtErrors", "failedCount", "requestCount" } } ],
+"console": [ { …, "pageref": "page_3" } ],
+"har": { "log": { "pages": [ { "id": "page_3", … } ], "entries": [ { "pageref": "page_3", … } ] } }
+```
+
+- A page is one document at one address. A new load is a new page. A change of address without a load (`history.pushState`, a hash) is a new page only when the path or a hash route (`#/…`, `#!…`) changes; a change of parameters or of an anchor updates the address of the page. Coming back to a page adds a span to `visible`.
+- `visible` holds spans `[from, to)` in whole milliseconds of the video; spans never overlap. The recorded window is followed, so switching a tab changes the page. A page the extension cannot read (`chrome://`, the Chrome Web Store, the browser's error page) is a gap.
+- `time` in the console and `startedDateTime` in the HAR stay absolute; the time in the video is `time - recording.startedAt`.
+- A console entry belongs to the page visible when it was written, a request to the page visible when it started, and the request that loaded a document to that document's page. Entries of background tabs and from outside the video are left out. Another site is judged by the entry's own page.
+- `pages` are in order of first appearance with ids `page_1` to `page_500`; later pages are left out and counted in `trimmed.pages`. `pages[].summary` and `summary` (their sum) describe the full data of a reduced bundle.
+- `page` is the page open when the video ended, so a reader without `pages` shows what it does today. Its `geometry` is the browser window when the recording started, with zero `innerWidth`, `innerHeight` and `devicePixelRatio`.
+- `docs/fixtures/pages-timeline.json` is the input of the golden example `pages-bundle.json`.
+
 ## Bundle
 
 ```jsonc
@@ -159,7 +185,7 @@ While the app records a video of a browser window, the extension streams where p
   "console": [ ConsoleEntry | ErrorEntry ],
   "har": { "log": { … } },          // HAR 1.2, opens in DevTools
   "elements": [ { "selector", "tag", "role?", "name?", "text?", "rect": {x,y,width,height}, "depth" } ],
-  "trimmed": { "bodies", "network", "console", "elements", "largeBodies?" }  // only for a reduced bundle
+  "trimmed": { "bodies", "network", "console", "elements", "largeBodies?", "pages?" }  // only for a reduced bundle
 }
 ```
 
@@ -171,6 +197,7 @@ Redaction happens in the extension before sending. Unredacted data never leaves 
 - When it is larger, the extension reduces it: first it drops bodies from the largest (replaced with `[body omitted: size limit]`, counted in `trimmed.largeBodies`), and if that is not enough, all bodies. Then the oldest network and console entries by a shared time cutoff, and only if it still does not fit, elements. A reduced bundle has `trimmed: {bodies, network, console, elements, largeBodies?}` (whether all bodies were dropped and how many entries were dropped) and the actual `includeBodies` in `policy`. `summary` always describes the full, unreduced data.
 - When it does not fit even without entries (for example a huge page title), the reply is `capture.error` with code `too-large`.
 - Native Messaging: the bridge rejects extension → host messages over 64 MiB, and the app socket has the same limit. Host → extension messages over 1 MiB are dropped (Chrome's limit). The 16 MiB cap and the 32 MiB of an element track are below both.
+- While a video is recorded the worker keeps its console and network whole, without the time and count limits, at most 32 Mi characters; then the oldest entries are dropped.
 - The content script keeps at most 8 Mi characters of page entries, a single event at most 4 Mi characters.
 
 ## Mapping elements onto the screenshot

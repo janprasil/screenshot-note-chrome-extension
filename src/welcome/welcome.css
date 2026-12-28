@@ -74,6 +74,7 @@ h2 { font-size: 17px; margin: 0 0 8px; }
 .features span { color: var(--muted); font-size: 14px; }
 
 .notice { margin-bottom: 24px; }
+#disclosureText { white-space: pre-line; }
 
 .card {
   background: var(--card);

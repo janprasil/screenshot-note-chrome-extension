@@ -48,7 +48,11 @@ Certify: data is not sold, not used for purposes unrelated to the single purpose
 
 Put this paragraph near the top of the Store description:
 
-> The extension records nothing until you confirm the notice it opens after installation. Then recording is on by default while the Screenshot Note app runs: the extension keeps console messages and network request metadata of all tabs (except incognito) in browser memory for 1 to 10 minutes. With a screenshot it also attaches a map of the visible page elements and their texts. While a video is recorded, it keeps the addresses and titles of all pages seen in the recorded window, with their console and network, for the whole recording and attaches them to the video. The data leaves the browser only when you take a screenshot or record a video in the Screenshot Note Mac app or download it from the extension window, after cookies, authorization headers and tokens are hidden. In the extension window you can switch recording off, limit it to sessions in Screenshot Note, or record only the console or only the network.
+> The extension records nothing until you confirm the notice it opens after installation. Then it records while the Screenshot Note app runs.
+>
+> It keeps console messages and network request metadata of all tabs (except incognito) in browser memory for 1 to 10 minutes. A screenshot also gets a map of the visible page elements and their texts. A video gets the addresses and titles of all pages seen in the recorded window, with their console and network, kept for the whole recording.
+>
+> The data leaves the browser only when you take a screenshot, record a video or download it yourself, after cookies, authorization headers and tokens are hidden. You can limit recording or switch it off in the extension window.
 
 After installation the extension opens a welcome page in a tab (`welcome.html`) with the notice (`disclosure` in `src/_locales`, worded as in the listing above); until the user confirms it, the popup shows only the same notice, without status or settings. Until then nothing is recorded in any mode (`effectiveSettings` in `src/lib/defaults.ts`).
 

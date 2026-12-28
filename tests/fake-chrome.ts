@@ -80,6 +80,8 @@ export interface FakeChromeOptions {
   host?: Record<string, unknown>;
   // The user confirmed the first-run notice; true by default, false for a fresh install.
   disclosureSeen?: boolean;
+  // The user confirmed the notice with the pages of a video; true by default.
+  disclosurePagesSeen?: boolean;
 }
 
 export const RUNNING_APP = { type: 'hello', protocol: 1, app: { version: '4.8.0', running: true }, features: ['session'] };
@@ -91,6 +93,7 @@ export function installFakeChrome(options: FakeChromeOptions = {}) {
   if (options.settings) local.data.settings = options.settings;
   if (options.host) local.data.host = options.host;
   if (options.disclosureSeen !== false) local.data.disclosureSeen = true;
+  if (options.disclosureSeen !== false && options.disclosurePagesSeen !== false) local.data.disclosurePagesSeen = true;
   if (options.session) session.data = structuredClone(options.session);
   const windows = options.windows ?? [
     { id: 1, focused: true, left: 0, top: 0, width: 1200, height: 800, tabs: [{ id: 1, windowId: 1, active: true, url: 'https://app.example.com/', title: 'App' }] },

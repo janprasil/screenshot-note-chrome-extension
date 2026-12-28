@@ -24,6 +24,9 @@ export function effectiveSettings(stored: unknown, disclosureSeen: unknown): Rec
   return disclosureSeen === true ? settings : { ...settings, mode: 'off' };
 }
 
+/** Values stored when the user confirms the notice. `disclosurePagesSeen` covers the pages of a video, which the first versions of the notice did not mention. */
+export const DISCLOSURE_CONFIRMED = { disclosureSeen: true, disclosurePagesSeen: true };
+
 /** Stored settings over the defaults; values of a wrong type fall back to the default. */
 export function readSettings(stored: unknown): RecorderSettings {
   const raw = (stored && typeof stored === 'object' ? stored : {}) as Record<string, unknown>;

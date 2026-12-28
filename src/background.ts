@@ -680,7 +680,9 @@ async function startPages(message: Extract<HostToExtension, { type: 'pages.start
   dropPages();
   const generation = pagesGeneration;
   await ready;
-  if (!isRecording(state)) return;
+  // Pages of a video wait for their own consent; the capture then answers as for a screenshot.
+  const { disclosurePagesSeen } = await chrome.storage.local.get('disclosurePagesSeen');
+  if (!isRecording(state) || disclosurePagesSeen !== true) return;
   const policy = normalizePolicy(message.policy, state);
   const tab = await findTab(message.target);
   const window = tab?.id === undefined ? undefined : await chrome.windows.get(tab.windowId).catch(() => undefined);
@@ -864,8 +866,8 @@ chrome.runtime.onInstalled.addListener(connect);
 chrome.runtime.onInstalled.addListener((details) => {
   // An update from a version without the gate asks too: recording stopped until the notice is confirmed.
   if (details?.reason !== 'install' && details?.reason !== 'update') return;
-  void chrome.storage.local.get('disclosureSeen').then(({ disclosureSeen }) => {
-    if (disclosureSeen !== true) void chrome.tabs.create({ url: chrome.runtime.getURL('welcome.html') });
+  void chrome.storage.local.get(['disclosureSeen', 'disclosurePagesSeen']).then(({ disclosureSeen, disclosurePagesSeen }) => {
+    if (disclosureSeen !== true || disclosurePagesSeen !== true) void chrome.tabs.create({ url: chrome.runtime.getURL('welcome.html') });
   });
 });
 connect();

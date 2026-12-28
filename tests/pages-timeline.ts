@@ -27,10 +27,9 @@ export function timelineBundle() {
       recording.request({ requestId: event.id, tabId: tab, url, method: event.method, type: event.resourceType, startTime: time, endTime: time + event.durationMs, statusCode: event.status, time }, document);
     }
   }
-  const { pages, dropped, entries, network } = recording.finish(startedAt, durationMs);
-  const last = pages.at(-1)!;
+  const { pages, last, dropped, entries, network } = recording.finish(startedAt, durationMs);
   return JSON.parse(JSON.stringify(buildFittingBundle({
-    page: { url: last.url, title: last.title, userAgent: 'fixture', language: 'cs', geometry: recording.geometry },
+    page: { url: last!.url, title: last!.title, userAgent: 'fixture', language: 'cs', geometry: recording.geometry },
     entries, network, video: { recording: { startedAt, durationMs }, pages, dropped },
     policy: normalizePolicy(timeline.request.policy, sources), extensionVersion: '0.0.0-fixture', now: startedAt + 32_000,
   })));

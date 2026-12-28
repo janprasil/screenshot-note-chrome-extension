@@ -170,7 +170,7 @@ The context of a video covers every page seen in the recorded window (ADR 0013 i
 - `time` in the console and `startedDateTime` in the HAR stay absolute; the time in the video is `time - recording.startedAt`.
 - A console entry belongs to the page visible when it was written, a request to the page visible when it started, and the request that loaded a document to that document's page. Entries of background tabs and from outside the video are left out. Another site is judged by the entry's own page.
 - `pages` are in order of first appearance with ids `page_1` to `page_500`; later pages are left out and counted in `trimmed.pages`. `pages[].summary` and `summary` (their sum) describe the full data of a reduced bundle.
-- `page` is the last item of `pages`. Its `geometry` is the browser window when the recording started, with zero `innerWidth`, `innerHeight` and `devicePixelRatio`.
+- `page` is the page open when the video ended, so a reader without `pages` shows what it does today. Its `geometry` is the browser window when the recording started, with zero `innerWidth`, `innerHeight` and `devicePixelRatio`.
 - `docs/fixtures/pages-timeline.json` is the input of the golden example `pages-bundle.json`.
 
 ## Bundle

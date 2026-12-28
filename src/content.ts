@@ -186,7 +186,7 @@ chrome.storage.local.get(['settings', 'host', 'disclosureSeen', TRACK_FLAG, PAGE
 // The title has no event of its own; a page rarely changes it, so a slow check is enough.
 const TITLE_CHECK_MS = 500;
 let reporting: ReturnType<typeof setInterval> | undefined;
-let reported = '';
+let reported = { url: '', title: '' };
 
 function send(message: PageStateMessage | PageEntryMessage): void {
   void chrome.runtime.sendMessage(message).catch(() => undefined);
@@ -204,14 +204,16 @@ function reportPage(): void {
     return;
   }
   reporting = setInterval(reportChange, TITLE_CHECK_MS);
-  reported = `${location.href}\n${document.title}`;
+  reported = { url: location.href, title: document.title };
   send({ type: 'page-state', time: documentStart, url: location.href, title: document.title, loaded: true });
 }
 
 function reportChange(): void {
-  const current = `${location.href}\n${document.title}`;
-  if (!reporting || current === reported) return;
-  reported = current;
+  const { url, title } = reported;
+  if (!reporting || (url === location.href && title === document.title)) return;
+  // When the address changes the title is still that of the page being left.
+  if (url !== location.href && title !== document.title) send({ type: 'page-state', time: Date.now(), url, title: document.title });
+  reported = { url: location.href, title: document.title };
   send({ type: 'page-state', time: Date.now(), url: location.href, title: document.title });
 }
 

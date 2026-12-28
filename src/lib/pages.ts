@@ -24,6 +24,8 @@ type Segment = { from: number; to: number; tabId: number; page: RecordedPage };
 
 export interface RecordedPages {
   pages: RecordedPage[];
+  /** The page open when the video ended; undefined without pages. */
+  last?: RecordedPage;
   /** Pages over MAX_PAGES. */
   dropped: number;
   entries: (PageEntry & { pageref: string })[];
@@ -204,10 +206,13 @@ export class PageRecording {
         if (page) network.push({ ...entry, pageref: page.id });
       }
     }
+    // Messages of two tabs arrive in any order.
+    entries.sort((a, b) => a.time - b.time);
     // The page knows better than webRequest when it made the request; an address may change right after it.
     const requests = entries.filter((entry): entry is PageRequestEntry & { pageref: string } => entry.kind === 'request');
     for (const [entry, own] of pairPageRequests(network, requests)) (entry as { pageref?: string }).pageref = (own as { pageref?: string }).pageref;
-    return { pages, dropped: seen.length - pages.length, entries, network };
+    const last = segments.filter(({ page }) => kept.has(page)).at(-1)?.page;
+    return { pages, last, dropped: seen.length - pages.length, entries, network };
   }
 
   private segments(startedAt: number, end: number): { segments: Segment[]; pages: RecordedPage[] } {

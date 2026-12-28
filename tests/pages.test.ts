@@ -162,6 +162,17 @@ test('console: only the visible page inside the video', () => {
   assert.deepEqual(r.finish(start, 10_000).entries.map((entry: any) => [entry.args[0], entry.pageref]), [['first', 'page_1'], ['late', 'page_1'], ['before its content script', 'page_3']]);
 });
 
+test('console entries are in time order also when a late one arrives after the switch', () => {
+  const r = recorder();
+  r.show(start - 5, 1);
+  r.open(1, 'A', start - 10, 'https://a.example/', 'A');
+  r.open(2, 'B', start - 10, 'https://b.example/', 'B');
+  r.show(start + 1000, 2);
+  r.log(2, 'B', log(1001, 'first of B'), true);
+  r.log(1, 'A', log(999, 'last of A'), false);
+  assert.deepEqual(r.finish(start, 10_000).entries.map((entry: any) => entry.args[0]), ['last of A', 'first of B']);
+});
+
 test('limits: whole recording without an age limit, oldest entries first out, 500 pages', () => {
   const r = recorder(3000);
   r.show(start - 5, 1);
@@ -287,6 +298,19 @@ test('worker: an unreadable page is a gap and a source switched off is deleted',
   assert(bundle.pages[0].visible[0][1] < bundle.recording.durationMs);
 });
 
+test('worker: `page` is the page open at the end, also when the user came back to it', async () => {
+  const bg = await recording();
+  bg.page(1, 'A', { type: 'page-state', time: Date.now() - 5, url: 'https://a.example/', title: 'A', loaded: true });
+  const startedAt = Date.now();
+  await tick(5);
+  bg.chrome.tabs.onActivated.fire({ tabId: 2, windowId: 1 });
+  await tick(5);
+  bg.chrome.tabs.onActivated.fire({ tabId: 1, windowId: 1 });
+  await tick(5);
+  const { bundle } = await bg.ask('q', startedAt);
+  assert.deepEqual([bundle.pages.map((page: any) => page.url), bundle.page.url], [['https://a.example/', 'https://b.example/'], 'https://a.example/']);
+});
+
 test('worker: an error page is a gap also without the network source', async () => {
   const bg = await recording();
   await bg.local.set({ settings: { ...settings, recordNetwork: false } });
@@ -321,6 +345,28 @@ test('content script: reports its address and entries only while a video is reco
   await tick(20);
   assert.equal(sent.length, 3);
   assert.deepEqual((await page.collect()).entries.map((item: any) => item.args[0]), ['before', 'during', 'after']);
+});
+
+test('content script: a page left right after an address change keeps its own title', async () => {
+  const navigation = new EventTarget();
+  Object.assign(globalThis, { navigation });
+  const page = await loadContent();
+  Reflect.deleteProperty(globalThis, 'navigation');
+  const sent: any[] = [];
+  (page.chrome.runtime as any).sendMessage = async (message: any) => { sent.push(message); };
+  await page.local.set({ recordPages: true });
+  await tick(20);
+  const go = (path: string) => { location.href = `https://app.example.com${path}`; navigation.dispatchEvent(new Event('currententrychange')); };
+  go('/cart');
+  page.document.title = 'Cart';
+  go('/pay');
+  page.document.title = 'Pay';
+  await tick(600);
+  const r = recorder();
+  r.show(start - 5, 1);
+  sent.forEach(({ url, title, loaded }, i) => (loaded ? r.open(1, 'A', start - 10, url, title) : r.address('A', start + i * 100, url, title)));
+  assert.deepEqual(r.finish(start, 10_000).pages.map(({ url, title }) => [new URL(url).pathname, title]), [['/', 'Page'], ['/cart', 'Cart'], ['/pay', 'Pay']]);
+  await page.local.set({ recordPages: undefined });
 });
 
 test('content script: a page restored from the back/forward cache loses nothing it logs right away', async () => {

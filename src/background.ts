@@ -485,7 +485,7 @@ async function capture(policyInput: unknown, target?: unknown, recording?: Recor
   const policy = normalizePolicy(policyInput, state);
   // Without a known page (unknown id, only pages the extension cannot read) the answer is the same as for a screenshot.
   const seen = recording && recorded?.finish(recording.startedAt, recording.durationMs);
-  const last = seen?.pages.at(-1);
+  const last = seen?.last;
   if (recording && recorded && seen && last) {
     return fitting({
       page: { url: last.url, title: last.title, userAgent: navigator.userAgent, language: navigator.language, geometry: recorded.geometry },

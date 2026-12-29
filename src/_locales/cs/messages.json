@@ -11,7 +11,7 @@
   "exportHint": { "message": "Cookies, autorizační hlavičky a známá pole s tokeny se ve staženém souboru skryjí." },
   "exportFailed": { "message": "Export selhal" },
   "modeSession": { "message": "Jen během relace" },
-  "modeSessionHint": { "message": "Nahrává se od prvního snímku relace do jejího uložení nebo zahození. Co bylo před ním, chybí." },
+  "modeSessionHint": { "message": "Nahrává se od prvního snímku relace do jejího uložení nebo zahození. Co bylo před prvním snímkem, chybí." },
   "sessionRunning": { "message": "Relace probíhá, nahrává se." },
   "sessionWaiting": { "message": "Nenahrává se, žádná relace neprobíhá." },
   "sessionUnsupported": { "message": "Tato verze Screenshot Note začátek relace nehlásí, proto se nenahrává. Aktualizujte aplikaci." },

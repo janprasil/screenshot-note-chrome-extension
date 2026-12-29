@@ -121,6 +121,7 @@ button {
 }
 
 .notice p {
+  white-space: pre-line;
   margin: 0 0 8px;
 }
 

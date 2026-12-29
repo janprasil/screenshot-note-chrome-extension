@@ -52,7 +52,7 @@ Put this paragraph near the top of the Store description:
 >
 > It keeps console messages and network request metadata of all tabs (except incognito) in browser memory for 1 to 10 minutes. A screenshot also gets a map of the visible page elements and their texts. A video gets the addresses and titles of all pages seen in the recorded window, with their console and network, kept for the whole recording.
 >
-> The data leaves the browser only when you take a screenshot, record a video or download it yourself, after cookies, authorization headers and tokens are hidden. You can limit recording or switch it off in the extension window.
+> The data leaves the browser only when you take a screenshot or record a video in the Screenshot Note Mac app or download it yourself, after cookies, authorization headers and tokens are hidden. You can limit recording or switch it off in the extension window.
 
 After installation the extension opens a welcome page in a tab (`welcome.html`) with the notice (`disclosure` in `src/_locales`, worded as in the listing above); until the user confirms it, the popup shows only the same notice, without status or settings. Until then nothing is recorded in any mode (`effectiveSettings` in `src/lib/defaults.ts`).
 
